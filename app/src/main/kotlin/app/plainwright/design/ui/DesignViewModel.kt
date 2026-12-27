@@ -1,0 +1,274 @@
+package app.plainwright.design.ui
+
+import android.app.Application
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.util.LruCache
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import app.plainwright.design.R
+import app.plainwright.design.data.Exports
+import app.plainwright.design.data.Kind
+import app.plainwright.design.data.Shelf
+import app.plainwright.design.draw.Painter
+import app.plainwright.design.model.Design
+import app.plainwright.design.model.Figure
+import app.plainwright.design.model.Format
+import app.plainwright.design.model.History
+import app.plainwright.design.model.Item
+import app.plainwright.design.model.Kind as What
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.io.OutputStream
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.min
+
+/** The open design, what is picked on it, and whether something is being written. */
+data class DesignState(val designs: History<Design>, val picked: Int? = null, val working: Boolean = false) {
+    val design: Design get() = designs.now
+    val item: Item? get() = design.item(picked)
+}
+
+sealed interface Event {
+    data class Message(val text: Int, val picture: Uri? = null) : Event
+    data class Share(val intent: Intent) : Event
+}
+
+class DesignViewModel(private val app: Application, private val handle: SavedStateHandle) : AndroidViewModel(app) {
+    private val shelf = Shelf(app)
+    private val flow = MutableStateFlow<DesignState?>(null)
+    val state: StateFlow<DesignState?> = flow
+    private val list = MutableStateFlow<List<Design>?>(null)
+
+    /** All designs; null until they were read. */
+    val shelved: StateFlow<List<Design>?> = list
+    private val channel = Channel<Event>(Channel.BUFFERED)
+    val events = channel.receiveAsFlow()
+    private val writing = Mutex()
+
+    /** Each design as it was last read or written. */
+    private val onShelf = ConcurrentHashMap<String, Design>()
+
+    /** Photos at the size of the screen, by design and file name. */
+    private val photos = object : LruCache<String, Bitmap>(96 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
+    init {
+        viewModelScope.launch {
+            // Android may have closed the app in the background; the design comes back.
+            handle.get<String>(OPEN)?.let { id -> withContext(Dispatchers.IO) { shelf.read(id) }?.let(::open) }
+            refresh()
+        }
+    }
+
+    private suspend fun refresh() {
+        list.value = withContext(Dispatchers.IO) { shelf.all() }
+    }
+
+    fun create(format: Format, label: String) {
+        val taken = list.value.orEmpty().map(Design::name).toSet()
+        val name = generateSequence(1) { it + 1 }.map { if (it == 1) label else "$label $it" }.first { it !in taken }
+        show(Design(UUID.randomUUID().toString(), name, format))
+    }
+
+    fun open(design: Design) {
+        onShelf[design.id] = design
+        show(design)
+    }
+
+    private fun show(design: Design) {
+        handle[OPEN] = design.id
+        flow.value = DesignState(History(design))
+    }
+
+    fun close() {
+        val design = flow.value?.design ?: return
+        handle.remove<String>(OPEN)
+        flow.value = null
+        viewModelScope.launch {
+            // A new page that was left empty isn't kept.
+            val nothing = design.items.isEmpty() && design.background == -1 && list.value.orEmpty().none { it.id == design.id }
+            if (nothing) withContext(Dispatchers.IO) { writing.withLock { shelf.delete(design.id) } }
+            else {
+                save(design)
+                withContext(Dispatchers.IO) { shelf.tidy(design) }
+            }
+            refresh()
+        }
+    }
+
+    fun delete(design: Design) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { writing.withLock { shelf.delete(design.id) } }
+            refresh()
+        }
+    }
+
+    fun duplicate(design: Design, name: String) {
+        viewModelScope.launch {
+            if (attempt { shelf.copy(design, UUID.randomUUID().toString(), name) } == null) channel.send(Event.Message(R.string.cant_save))
+            refresh()
+        }
+    }
+
+    fun rename(name: String) = name.trim().take(60).let { if (it.isNotEmpty()) change { d -> d.copy(name = it) } }
+
+    fun pick(id: Int?) = flow.update { it?.copy(picked = id) }
+
+    /** One finished change. It is written at once, so nothing is lost when the app is closed. */
+    fun change(edit: (Design) -> Design) {
+        flow.update { it?.copy(designs = it.designs.then(edit(it.design))) }
+        store()
+    }
+
+    fun set(item: Item) = change { it.with(Painter.fitted(item)) }
+
+    fun undo() { flow.update { it?.copy(designs = it.designs.undo()) }; store() }
+
+    fun redo() { flow.update { it?.copy(designs = it.designs.redo()) }; store() }
+
+    fun addText(text: String) {
+        val d = flow.value?.design ?: return
+        val size = d.width / 11f
+        add(Painter.snug(Item(d.nextId(), What.TEXT, d.width / 2f, d.height / 2f, 1f, 1f, text = text, size = size, bold = true), d.width * 0.86f))
+    }
+
+    fun addShape(figure: Figure, colour: Int) {
+        val d = flow.value?.design ?: return
+        val side = min(d.width, d.height) * 0.4f
+        val height = if (figure == Figure.LINE) side * 0.03f else side
+        add(Item(d.nextId(), What.SHAPE, d.width / 2f, d.height / 2f, side, height, colour = colour, figure = figure))
+    }
+
+    fun addPhoto(uri: Uri) {
+        val d = flow.value?.design ?: return
+        viewModelScope.launch {
+            val kept = attempt { shelf.keep(d.id, uri) }
+            val now = flow.value?.design
+            if (kept == null) channel.send(Event.Message(R.string.cant_open))
+            else if (now?.id == d.id) {
+                val (name, shape) = kept
+                val fit = min(d.width * 0.7f, d.height * 0.7f * shape)
+                add(Item(now.nextId(), What.PHOTO, d.width / 2f, d.height / 2f, fit, fit / shape, photo = name))
+            }
+        }
+    }
+
+    private fun add(item: Item) {
+        change { it.with(item) }
+        pick(item.id)
+    }
+
+    fun duplicateItem(item: Item) {
+        val d = flow.value?.design ?: return
+        val step = d.width * 0.04f
+        add(item.copy(id = d.nextId(), x = item.x + step, y = item.y + step))
+    }
+
+    fun remove(item: Item) {
+        change { it.without(item.id) }
+        pick(null)
+    }
+
+    /** A photo of a design for the screen, read once and then remembered; null when its file is gone. */
+    fun photo(design: String, name: String, side: Int = SCREEN): Bitmap? = "$design/$name/$side".let { key ->
+        photos[key] ?: runCatching { shelf.photo(design, name, side) }.getOrNull()?.also { photos.put(key, it) }
+    }
+
+    /** The small picture on the home screen. */
+    suspend fun thumbnail(design: Design): Bitmap? = withContext(Dispatchers.IO) {
+        val key = "${design.id}@${design.changedAt}"
+        photos[key] ?: runCatching {
+            Painter.picture(design, THUMBNAIL.toFloat() / maxOf(design.width, design.height)) { photo(design.id, it, THUMBNAIL) }
+        }.getOrNull()?.also { photos.put(key, it) }
+    }
+
+    fun toGallery(kind: Kind) = export { design ->
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) throw IOException("Needs a place")
+        val uri = Exports.toGallery(app, design.name, kind) { write(design, kind, it) }
+        Event.Message(R.string.saved_gallery, uri)
+    }
+
+    fun toPlace(kind: Kind, uri: Uri) = export { design ->
+        Exports.toPlace(app, uri) { write(design, kind, it) }
+        Event.Message(R.string.saved)
+    }
+
+    fun share(kind: Kind) = export { design -> Event.Share(Exports.share(app, design.name, kind) { write(design, kind, it) }) }
+
+    private fun export(make: (Design) -> Event) {
+        val now = flow.value ?: return
+        if (now.working) return
+        flow.update { it?.copy(working = true) }
+        viewModelScope.launch {
+            val event = attempt { make(now.design) }
+            flow.update { it?.copy(working = false) }
+            channel.send(event ?: Event.Message(R.string.cant_save))
+        }
+    }
+
+    private fun write(design: Design, kind: Kind, to: OutputStream) {
+        // Read again at their best for this, and let go of straight after.
+        val sharp = HashMap<String, Bitmap?>()
+        val photo = { name: String -> sharp.getOrPut(name) { runCatching { shelf.photo(design.id, name, SHARP) }.getOrNull() } }
+        if (kind == Kind.PDF) return Painter.pdf(design, to, photo)
+        // A JPG has no see-through parts: they come out white, as on paper.
+        val page = if (kind == Kind.JPG && design.background ushr 24 != 255) design.copy(background = -1) else design
+        val picture = Painter.picture(page, design.format.scale.toFloat(), photo)
+        val done = picture.compress(if (kind == Kind.PNG) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 95, to)
+        picture.recycle()
+        if (!done) throw IOException("Couldn't write the picture")
+    }
+
+    private fun store() {
+        val design = flow.value?.design ?: return
+        viewModelScope.launch { save(design) }
+    }
+
+    /** In order, one at a time, and only when something changed since the last time. */
+    private suspend fun save(design: Design) {
+        val done = attempt {
+            writing.withLock {
+                if (onShelf[design.id]?.copy(changedAt = 0) != design.copy(changedAt = 0)) {
+                    val new = design.copy(changedAt = System.currentTimeMillis())
+                    shelf.write(new)
+                    onShelf[design.id] = new
+                }
+            }
+        }
+        if (done == null) channel.send(Event.Message(R.string.cant_save))
+    }
+
+    private suspend fun <T> attempt(block: suspend () -> T): T? = withContext(Dispatchers.IO) {
+        try {
+            block()
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
+
+    private companion object {
+        const val OPEN = "open"
+        const val SCREEN = 1600
+        const val SHARP = 4096
+        const val THUMBNAIL = 480
+    }
+}

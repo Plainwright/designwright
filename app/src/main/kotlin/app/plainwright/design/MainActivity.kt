@@ -1,28 +1,59 @@
 package app.plainwright.design
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.plainwright.common.about.AboutPlainwrightScreen
 import app.plainwright.common.theme.PlainwrightTheme
+import app.plainwright.design.ui.DesignViewModel
+import app.plainwright.design.ui.EditorScreen
+import app.plainwright.design.ui.Event
+import app.plainwright.design.ui.HomeScreen
 
 /** DesignWright's colour: violet, with white text on top of it. */
 val DesignViolet = Color(0xFF7C3AED)
 
 class MainActivity : ComponentActivity() {
+    private val model: DesignViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             PlainwrightTheme(accent = DesignViolet, onAccent = Color.White) {
                 var showAbout by rememberSaveable { mutableStateOf(false) }
+                val state by model.state.collectAsStateWithLifecycle()
+                val bar = remember { SnackbarHostState() }
+                LaunchedEffect(model) {
+                    model.events.collect { event ->
+                        when (event) {
+                            is Event.Share -> startActivity(event.intent)
+                            is Event.Message -> {
+                                val seen = bar.showSnackbar(getString(event.text), event.picture?.let { getString(R.string.view) }, duration = SnackbarDuration.Short)
+                                if (seen == SnackbarResult.ActionPerformed) event.picture?.let { show(this@MainActivity, it) }
+                            }
+                        }
+                    }
+                }
+                val open = state
                 if (showAbout) {
                     BackHandler { showAbout = false }
                     AboutPlainwrightScreen(
@@ -31,10 +62,20 @@ class MainActivity : ComponentActivity() {
                         repo = "designwright",
                         onBack = { showAbout = false },
                     )
+                } else if (open != null) {
+                    EditorScreen(open, model, bar)
                 } else {
-                    DesignsHomeScreen(onAbout = { showAbout = true })
+                    HomeScreen(model, bar, onAbout = { showAbout = true })
                 }
             }
         }
+    }
+}
+
+private fun show(context: Context, picture: Uri) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(picture, context.contentResolver.getType(picture)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    } catch (_: ActivityNotFoundException) {
+        // No gallery on this phone: the picture is saved all the same.
     }
 }
