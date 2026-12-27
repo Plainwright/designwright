@@ -48,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -104,9 +105,13 @@ fun HomeScreen(model: DesignViewModel, bar: SnackbarHostState, onAbout: () -> Un
             )
         },
         bottomBar = {
+            // In DesignWright's own violet; the theme's second colour is for other things.
+            val colours = NavigationBarItemDefaults.colors(
+                indicatorColor = MaterialTheme.colorScheme.primary, selectedIconColor = MaterialTheme.colorScheme.onPrimary, selectedTextColor = MaterialTheme.colorScheme.onSurface,
+            )
             NavigationBar {
-                NavigationBarItem(!mine, onClick = { mine = false }, icon = { Icon(Icons.Default.AddBox, null) }, label = { Text(stringResource(R.string.create)) })
-                NavigationBarItem(mine, onClick = { mine = true }, icon = { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.your_designs)) })
+                NavigationBarItem(!mine, onClick = { mine = false }, icon = { Icon(Icons.Default.AddBox, null) }, label = { Text(stringResource(R.string.create)) }, colors = colours)
+                NavigationBarItem(mine, onClick = { mine = true }, icon = { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.your_designs)) }, colors = colours)
             }
         },
         snackbarHost = { SnackbarHost(bar) },

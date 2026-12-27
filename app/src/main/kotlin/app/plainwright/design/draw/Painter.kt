@@ -100,6 +100,19 @@ object Painter {
             )
             .setIncludePad(false).setLineSpacing(0f, 1.05f).build()
 
+    /** The phone's own letters. */
+    fun typeface(face: Face): Typeface = Typeface.create(
+        when (face) {
+            Face.SANS -> "sans-serif"
+            Face.SERIF -> "serif"
+            Face.NARROW -> "sans-serif-condensed"
+            Face.MONO -> "monospace"
+            Face.CASUAL -> "casual"
+            Face.SCRIPT -> "cursive"
+        },
+        Typeface.NORMAL,
+    )
+
     private fun paint(item: Item) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         color = item.colour
         textSize = item.size
@@ -109,17 +122,7 @@ object Painter {
             item.italic -> Typeface.ITALIC
             else -> Typeface.NORMAL
         }
-        val face = Typeface.create(
-            when (item.face) {
-                Face.SANS -> "sans-serif"
-                Face.SERIF -> "serif"
-                Face.NARROW -> "sans-serif-condensed"
-                Face.MONO -> "monospace"
-                Face.CASUAL -> "casual"
-                Face.SCRIPT -> "cursive"
-            },
-            style,
-        )
+        val face = Typeface.create(typeface(item.face), style)
         val own = if (item.font.isEmpty()) null else Fonts.get(item.font)
         typeface = if (own != null) Typeface.create(own, style) else face
         // For letters that come without a bold or slanted kind of their own.

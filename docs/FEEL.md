@@ -29,4 +29,5 @@ artwork, icons or text was copied from them, and nothing here may be. DesignWrig
 - **0.0.1:** the empty first version.
 - **0.0.2:** text, shapes and photos on a page, and exporting as PNG, JPG or PDF.
 - **0.0.3:** templates, more sizes, photos in shapes, fonts of your own, and layers.
+- **0.0.4:** a layout for a phone on its side, cleaner exports, and fixes.
 - **Not yet, still to come:** more letters built in, your own colours and logo, and cutting out the background of a photo.
