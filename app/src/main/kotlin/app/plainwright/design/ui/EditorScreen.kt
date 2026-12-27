@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,7 +39,11 @@ import androidx.compose.material.icons.filled.FormatAlignCenter
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.FormatItalic
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.TextFormat
 import androidx.compose.material.icons.outlined.Delete
@@ -52,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -86,15 +94,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.plainwright.design.R
 import app.plainwright.design.data.Exports
+import app.plainwright.design.data.Kind as File
+import app.plainwright.design.draw.Fonts
+import app.plainwright.design.model.Design
 import app.plainwright.design.model.Face
 import app.plainwright.design.model.Figure
 import app.plainwright.design.model.Item
 import app.plainwright.design.model.Kind
 import app.plainwright.design.model.Side
-import app.plainwright.design.data.Kind as File
 
 /** What the row above the tools is showing. */
-private enum class Panel { SHAPES, COLOUR, FACES, BACKGROUND }
+private enum class Panel { SHAPES, COLOUR, FACES, BACKGROUND, FRAME }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,7 +125,13 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
             else -> model.close()
         }
     }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(model::addPhoto) }
+    var layers by rememberSaveable(design.id) { mutableStateOf(false) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { model.addPhoto(it) } }
+    // The place in the page that a photo is being picked for.
+    var place by rememberSaveable(design.id) { mutableStateOf<Int?>(null) }
+    val replace = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { model.addPhoto(it, design.item(place)) } }
+    val fill = { i: Item -> place = i.id; replace.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val font = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { u -> item?.let { model.addFont(u, it) } } }
     val png = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.PNG.type)) { uri -> uri?.let { model.toPlace(File.PNG, it) } }
     val jpg = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.JPG.type)) { uri -> uri?.let { model.toPlace(File.JPG, it) } }
     val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.PDF.type)) { uri -> uri?.let { model.toPlace(File.PDF, it) } }
@@ -156,7 +172,7 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
             Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
                 PageView(
                     design, state.picked, stringResource(R.string.page_of, design.name, design.items.size), photo = { model.photo(design.id, it) },
-                    onPick = model::pick, onChange = model::set, onEdit = { writing = it.id },
+                    onPick = model::pick, onChange = model::set, onEdit = { if (it.kind == Kind.PHOTO) fill(it) else writing = it.id },
                 )
                 if (state.working) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
             }
@@ -169,7 +185,15 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
                 Panel.COLOUR -> item?.let { i -> Colours(i.colour) { model.set(i.copy(colour = it)) } }
                 Panel.BACKGROUND -> Colours(design.background, clear = true) { colour -> model.change { it.copy(background = colour) } }
                 Panel.FACES -> item?.let { i ->
-                    Strip { Face.entries.forEach { face -> FilterChip(i.face == face, onClick = { model.set(i.copy(face = face)) }, label = { Text(stringResource(FACES.getValue(face))) }) } }
+                    val own = remember(i.font) { Fonts.all() }
+                    Strip {
+                        FilterChip(false, onClick = { font.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype", "application/octet-stream")) }, label = { Text(stringResource(R.string.add_font)) })
+                        own.forEach { name -> FilterChip(i.font == name, onClick = { model.set(i.copy(font = name)) }, label = { Text(Fonts.title(name)) }) }
+                        Face.entries.forEach { face -> FilterChip(i.font.isEmpty() && i.face == face, onClick = { model.set(i.copy(face = face, font = "")) }, label = { Text(stringResource(FACES.getValue(face))) }) }
+                    }
+                }
+                Panel.FRAME -> item?.let { i ->
+                    Strip { (Figure.entries - Figure.LINE).forEach { f -> FilterChip(i.figure == f, onClick = { model.set(i.copy(figure = f)) }, label = { Text(stringResource(FIGURES.getValue(f))) }) } }
                 }
                 null -> {}
             }
@@ -181,10 +205,15 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
                     Tool(Icons.Default.Category, R.string.shape, on = panel == Panel.SHAPES) { toggle(Panel.SHAPES) }
                     Tool(Icons.Default.AddPhotoAlternate, R.string.photo) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                     Tool(Icons.Default.FormatColorFill, R.string.background, on = panel == Panel.BACKGROUND) { toggle(Panel.BACKGROUND) }
+                    Tool(Icons.Default.Layers, R.string.layers, enabled = design.items.isNotEmpty()) { layers = true }
                 } else {
                     if (item.kind == Kind.TEXT) {
                         Tool(Icons.Outlined.Edit, R.string.edit) { writing = item.id }
                         Tool(Icons.Default.TextFormat, R.string.letters, on = panel == Panel.FACES) { toggle(Panel.FACES) }
+                    }
+                    if (item.kind == Kind.PHOTO) {
+                        Tool(Icons.Default.AddPhotoAlternate, R.string.replace) { fill(item) }
+                        Tool(Icons.Default.Category, R.string.shape, on = panel == Panel.FRAME) { toggle(Panel.FRAME) }
                     }
                     if (item.kind != Kind.PHOTO) Tool(Icons.Default.Palette, R.string.colour, on = panel == Panel.COLOUR) { toggle(Panel.COLOUR) }
                     if (item.kind == Kind.TEXT) {
@@ -200,6 +229,7 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
             }
         }
     }
+    if (layers) LayersSheet(design, state.picked, onPick = { model.pick(it); layers = false }, onMove = { id, up -> model.change { it.moved(id, up) } }, onClose = { layers = false })
     writing?.let { id ->
         val old = design.item(id)
         TextDialog(stringResource(if (old == null) R.string.new_text else R.string.edit_text), old?.text.orEmpty(), lines = true, onClose = { writing = null }) { text ->
@@ -212,6 +242,33 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
         }
     }
     if (renaming) TextDialog(stringResource(R.string.rename), design.name, lines = false, onClose = { renaming = false }) { renaming = false; model.rename(it) }
+}
+
+/** Everything on the page, the topmost first, for things that lie under others and are hard to reach with a finger. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LayersSheet(design: Design, picked: Int?, onPick: (Int) -> Unit, onMove: (Int, Boolean) -> Unit, onClose: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onClose) {
+        LazyColumn(Modifier.navigationBarsPadding()) {
+            item { Text(stringResource(R.string.layers), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+            items(design.items.asReversed(), key = Item::id) { item ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPick(item.id) }.background(if (item.id == picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Color.Transparent).padding(start = 24.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(when (item.kind) { Kind.TEXT -> Icons.Default.TextFields; Kind.SHAPE -> Icons.Default.Category; Kind.PHOTO -> Icons.Default.Photo }, null, tint = if (item.kind == Kind.PHOTO) MaterialTheme.colorScheme.onSurface else Color(item.colour).takeIf { item.kind == Kind.SHAPE } ?: MaterialTheme.colorScheme.onSurface)
+                    val name = when (item.kind) {
+                        Kind.TEXT -> item.text.replace('\n', ' ')
+                        Kind.SHAPE -> stringResource(FIGURES.getValue(item.figure))
+                        Kind.PHOTO -> stringResource(R.string.photo)
+                    }
+                    Text(name, Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 14.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { onMove(item.id, true) }, enabled = design.items.last().id != item.id) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.forward)) }
+                    IconButton(onClick = { onMove(item.id, false) }, enabled = design.items.first().id != item.id) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.backward)) }
+                }
+            }
+        }
+    }
 }
 
 @Composable

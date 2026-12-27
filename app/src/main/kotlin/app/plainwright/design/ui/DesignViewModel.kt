@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.util.LruCache
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -13,6 +14,7 @@ import app.plainwright.design.R
 import app.plainwright.design.data.Exports
 import app.plainwright.design.data.Kind
 import app.plainwright.design.data.Shelf
+import app.plainwright.design.draw.Fonts
 import app.plainwright.design.draw.Painter
 import app.plainwright.design.model.Design
 import app.plainwright.design.model.Figure
@@ -20,6 +22,8 @@ import app.plainwright.design.model.Format
 import app.plainwright.design.model.History
 import app.plainwright.design.model.Item
 import app.plainwright.design.model.Kind as What
+import app.plainwright.design.model.SIDES
+import app.plainwright.design.model.Template
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +39,7 @@ import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** The open design, what is picked on it, and whether something is being written. */
 data class DesignState(val designs: History<Design>, val picked: Int? = null, val working: Boolean = false) {
@@ -68,6 +73,7 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
     }
 
     init {
+        Fonts.from(app)
         viewModelScope.launch {
             // Android may have closed the app in the background; the design comes back.
             handle.get<String>(OPEN)?.let { id -> withContext(Dispatchers.IO) { shelf.read(id) }?.let(::open) }
@@ -79,10 +85,37 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
         list.value = withContext(Dispatchers.IO) { shelf.all() }
     }
 
-    fun create(format: Format, label: String) {
+    private fun free(label: String): String {
         val taken = list.value.orEmpty().map(Design::name).toSet()
-        val name = generateSequence(1) { it + 1 }.map { if (it == 1) label else "$label $it" }.first { it !in taken }
-        show(Design(UUID.randomUUID().toString(), name, format))
+        return generateSequence(1) { it + 1 }.map { if (it == 1) label else "$label $it" }.first { it !in taken }
+    }
+
+    /** An empty page. [width] and [height] are only for a size of someone's own. */
+    fun create(format: Format, label: String, width: Int = 0, height: Int = 0) = show(Design(UUID.randomUUID().toString(), free(label), format, wide = width, high = height))
+
+    fun create(template: Template, label: String) = show(template.design(UUID.randomUUID().toString(), free(label), Painter::fitted))
+
+    /** A page of the shape of a photo, with the photo on it. */
+    fun createFrom(uri: Uri, label: String) {
+        viewModelScope.launch {
+            val id = UUID.randomUUID().toString()
+            val kept = attempt { shelf.keep(id, uri) } ?: return@launch channel.send(Event.Message(R.string.cant_open))
+            val (name, shape) = kept
+            val width = if (shape >= 1) LONG else (LONG * shape).roundToInt().coerceAtLeast(SIDES.first)
+            val height = if (shape >= 1) (LONG / shape).roundToInt().coerceAtLeast(SIDES.first) else LONG
+            show(Design(id, free(label), Format.CUSTOM, items = listOf(Item(1, What.PHOTO, width / 2f, height / 2f, width.toFloat(), height.toFloat(), photo = name)), wide = width, high = height))
+            store()
+        }
+    }
+
+    /** Reads a font file in, and gives its letters to [item]. */
+    fun addFont(uri: Uri, item: Item) {
+        viewModelScope.launch {
+            val shown = withContext(Dispatchers.IO) { runCatching { app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() }
+            val name = attempt { Fonts.add(app, uri, shown ?: "Font.ttf") }
+            if (name == null) channel.send(Event.Message(R.string.not_a_font))
+            else flow.value?.design?.item(item.id)?.let { set(it.copy(font = name)) }
+        }
     }
 
     fun open(design: Design) {
@@ -154,7 +187,8 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
         add(Item(d.nextId(), What.SHAPE, d.width / 2f, d.height / 2f, side, height, colour = colour, figure = figure))
     }
 
-    fun addPhoto(uri: Uri) {
+    /** Puts a photo on the page, or into [place], which keeps its size and shape. */
+    fun addPhoto(uri: Uri, place: Item? = null) {
         val d = flow.value?.design ?: return
         viewModelScope.launch {
             val kept = attempt { shelf.keep(d.id, uri) }
@@ -162,6 +196,8 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
             if (kept == null) channel.send(Event.Message(R.string.cant_open))
             else if (now?.id == d.id) {
                 val (name, shape) = kept
+                val old = now.item(place?.id)
+                if (old != null) return@launch set(old.copy(photo = name))
                 val fit = min(d.width * 0.7f, d.height * 0.7f * shape)
                 add(Item(now.nextId(), What.PHOTO, d.width / 2f, d.height / 2f, fit, fit / shape, photo = name))
             }
@@ -187,6 +223,15 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
     /** A photo of a design for the screen, read once and then remembered; null when its file is gone. */
     fun photo(design: String, name: String, side: Int = SCREEN): Bitmap? = "$design/$name/$side".let { key ->
         photos[key] ?: runCatching { shelf.photo(design, name, side) }.getOrNull()?.also { photos.put(key, it) }
+    }
+
+    /** A template, small. */
+    suspend fun sample(template: Template): Bitmap? = withContext(Dispatchers.IO) {
+        val key = "template/${template.id}"
+        photos[key] ?: runCatching {
+            val design = template.design("", "", Painter::fitted)
+            Painter.picture(design, SAMPLE.toFloat() / maxOf(design.width, design.height)) { null }
+        }.getOrNull()?.also { photos.put(key, it) }
     }
 
     /** The small picture on the home screen. */
@@ -270,5 +315,9 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
         const val SCREEN = 1600
         const val SHARP = 4096
         const val THUMBNAIL = 480
+        const val SAMPLE = 420
+
+        /** The longer side of a page made from a photo. */
+        const val LONG = 2000
     }
 }

@@ -3,6 +3,21 @@
 Everything added, changed or removed in DesignWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.0.3] - 2026-12-27
+
+### Added
+- 22 templates for posts, stories, posters, invitations, work, certificates and logos. Everything on them can be changed.
+- More page sizes: flyer, business card, logo and phone wallpaper, a size of your own, or a page in the shape of a photo.
+- Photos fill the box you pull them to, and can be round, a star or any other shape. Replace swaps the photo and keeps its place.
+- Fonts of your own: add a font file from the phone and use its letters.
+- Layers: everything on the page in a list, to pick what lies under something else or to change the order.
+
+### Changed
+- The home screen has two parts: Create, to start something, and Your designs.
+
+### Permissions
+- None, as before.
+
 ## [0.0.2] - 2026-12-27
 
 ### Added

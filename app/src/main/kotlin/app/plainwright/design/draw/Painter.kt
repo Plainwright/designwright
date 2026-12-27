@@ -1,11 +1,15 @@
 package app.plainwright.design.draw
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.text.Layout
@@ -17,6 +21,7 @@ import app.plainwright.design.model.Figure
 import app.plainwright.design.model.Item
 import app.plainwright.design.model.Kind
 import app.plainwright.design.model.Side
+import app.plainwright.design.model.filling
 import java.io.OutputStream
 import kotlin.math.PI
 import kotlin.math.cos
@@ -46,12 +51,32 @@ object Painter {
                 layout(item).draw(canvas)
             }
             Kind.PHOTO -> {
-                val picture = photo(item.photo)
-                if (picture != null) canvas.drawBitmap(picture, null, box, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-                else canvas.drawRect(box, Paint().apply { color = 0x33808080 })
+                val picture = if (item.photo.isEmpty()) null else photo(item.photo)
+                if (picture == null) empty(canvas, item.figure, box) else photo(canvas, picture, item.figure, box)
             }
         }
         canvas.restore()
+    }
+
+    private fun photo(canvas: Canvas, picture: Bitmap, figure: Figure, box: RectF) {
+        val (left, top, right, bottom) = filling(picture.width, picture.height, box.width() / box.height())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        if (figure == Figure.RECTANGLE || figure == Figure.LINE) return canvas.drawBitmap(picture, Rect(left, top, right, bottom), box, paint)
+        // Painted with the photo, rather than cut out of it, so that round edges come out smooth.
+        paint.shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply { setRectToRect(RectF(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat()), box, Matrix.ScaleToFit.FILL) })
+        }
+        canvas.drawPath(path(figure, box), paint)
+    }
+
+    /** Where a photo goes in a template: grey, with hills and a sun. */
+    private fun empty(canvas: Canvas, figure: Figure, box: RectF) {
+        canvas.drawPath(path(figure, box), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD6D1C6.toInt() })
+        val s = min(box.width(), box.height()) * 0.16f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9A9487.toInt() }
+        val hills = Path().apply { moveTo(-s, s * 0.7f); lineTo(-s * 0.3f, -s * 0.3f); lineTo(s * 0.15f, s * 0.3f); lineTo(s * 0.4f, 0f); lineTo(s, s * 0.7f); close() }
+        canvas.drawPath(hills, paint)
+        canvas.drawCircle(s * 0.5f, -s * 0.5f, s * 0.2f, paint)
     }
 
     /** [item] with the height its letters need at its width. Everything else has the height it was given. */
@@ -95,9 +120,10 @@ object Painter {
             },
             style,
         )
-        typeface = face
+        val own = if (item.font.isEmpty()) null else Fonts.get(item.font)
+        typeface = if (own != null) Typeface.create(own, style) else face
         // For letters that come without a bold or slanted kind of their own.
-        val missing = style and face.style.inv()
+        val missing = style and typeface.style.inv()
         isFakeBoldText = missing and Typeface.BOLD != 0
         textSkewX = if (missing and Typeface.ITALIC != 0) -0.25f else 0f
     }
@@ -134,10 +160,10 @@ object Painter {
 
     /** A PDF of one page at its size on paper. Letters and shapes stay sharp however large it is printed. */
     fun pdf(design: Design, to: OutputStream, photo: (String) -> Bitmap?) {
-        val scale = design.format.points / design.width
+        val scale = design.points / design.width
         val document = PdfDocument()
         try {
-            val page = document.startPage(PdfDocument.PageInfo.Builder(design.format.points.roundToInt(), (design.height * scale).roundToInt(), 1).create())
+            val page = document.startPage(PdfDocument.PageInfo.Builder(design.points.roundToInt(), (design.height * scale).roundToInt(), 1).create())
             page.canvas.scale(scale, scale)
             draw(page.canvas, design, photo)
             document.finishPage(page)
