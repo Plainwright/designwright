@@ -11,19 +11,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
@@ -87,6 +93,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
@@ -96,6 +103,7 @@ import app.plainwright.design.R
 import app.plainwright.design.data.Exports
 import app.plainwright.design.data.Kind as File
 import app.plainwright.design.draw.Fonts
+import app.plainwright.design.draw.Painter
 import app.plainwright.design.model.Design
 import app.plainwright.design.model.Face
 import app.plainwright.design.model.Figure
@@ -168,66 +176,73 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
         },
         snackbarHost = { SnackbarHost(bar) },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
-                PageView(
-                    design, state.picked, stringResource(R.string.page_of, design.name, design.items.size), photo = { model.photo(design.id, it) },
-                    onPick = model::pick, onChange = model::set, onEdit = { if (it.kind == Kind.PHOTO) fill(it) else writing = it.id },
-                )
-                if (state.working) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
-            }
-            when (panel) {
-                Panel.SHAPES -> Strip {
-                    Figure.entries.forEach { figure ->
-                        FilterChip(false, onClick = { panel = null; model.addShape(figure, FIRST_SHAPE) }, label = { Text(stringResource(FIGURES.getValue(figure))) })
+        Split(
+            Modifier.fillMaxSize().padding(padding),
+            picture = {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+                    PageView(
+                        design, state.picked, stringResource(R.string.page_of, design.name, design.items.size), photo = { model.photo(design.id, it) },
+                        onPick = model::pick, onChange = model::set, onEdit = { if (it.kind == Kind.PHOTO) fill(it) else writing = it.id },
+                    )
+                    if (state.working) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+                }
+            },
+            tools = { wide ->
+                when (panel) {
+                    Panel.SHAPES -> Strip {
+                        Figure.entries.forEach { figure ->
+                            FilterChip(false, onClick = { panel = null; model.addShape(figure, FIRST_SHAPE) }, label = { Text(stringResource(FIGURES.getValue(figure))) })
+                        }
+                    }
+                    Panel.COLOUR -> item?.let { i -> Colours(i.colour) { model.set(i.copy(colour = it)) } }
+                    Panel.BACKGROUND -> Colours(design.background, clear = true) { colour -> model.change { it.copy(background = colour) } }
+                    Panel.FACES -> item?.let { i ->
+                        val own = remember(i.font) { Fonts.all() }
+                        Strip {
+                            FilterChip(false, onClick = { font.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype", "application/octet-stream")) }, label = { Text(stringResource(R.string.add_font)) })
+                            own.forEach { name -> FilterChip(i.font == name, onClick = { model.set(i.copy(font = name)) }, label = { Text(Fonts.title(name), fontFamily = remember(name) { Fonts.get(name)?.let { FontFamily(it) } }) }) }
+                            Face.entries.forEach { face -> FilterChip(i.font.isEmpty() && i.face == face, onClick = { model.set(i.copy(face = face, font = "")) }, label = { Text(stringResource(FACES.getValue(face)), fontFamily = remember(face) { FontFamily(Painter.typeface(face)) }) }) }
+                        }
+                    }
+                    Panel.FRAME -> item?.let { i ->
+                        Strip { (Figure.entries - Figure.LINE).forEach { f -> FilterChip(i.figure == f, onClick = { model.set(i.copy(figure = f)) }, label = { Text(stringResource(FIGURES.getValue(f))) }) } }
+                    }
+                    null -> {}
+                }
+                HorizontalDivider()
+                val buttons = @Composable {
+                    val toggle = { p: Panel -> panel = if (panel == p) null else p }
+                    if (item == null) {
+                        Tool(Icons.Default.TextFields, R.string.text) { writing = 0 }
+                        Tool(Icons.Default.Category, R.string.shape, on = panel == Panel.SHAPES) { toggle(Panel.SHAPES) }
+                        Tool(Icons.Default.AddPhotoAlternate, R.string.photo) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        Tool(Icons.Default.FormatColorFill, R.string.background, on = panel == Panel.BACKGROUND) { toggle(Panel.BACKGROUND) }
+                        Tool(Icons.Default.Layers, R.string.layers, enabled = design.items.isNotEmpty()) { layers = true }
+                    } else {
+                        if (item.kind == Kind.TEXT) {
+                            Tool(Icons.Outlined.Edit, R.string.edit) { writing = item.id }
+                            Tool(Icons.Default.TextFormat, R.string.letters, on = panel == Panel.FACES) { toggle(Panel.FACES) }
+                        }
+                        if (item.kind == Kind.PHOTO) {
+                            Tool(Icons.Default.AddPhotoAlternate, R.string.replace) { fill(item) }
+                            Tool(Icons.Default.Category, R.string.shape, on = panel == Panel.FRAME) { toggle(Panel.FRAME) }
+                        }
+                        if (item.kind != Kind.PHOTO) Tool(Icons.Default.Palette, R.string.colour, on = panel == Panel.COLOUR) { toggle(Panel.COLOUR) }
+                        if (item.kind == Kind.TEXT) {
+                            Tool(Icons.Default.FormatBold, R.string.bold, on = item.bold) { model.set(item.copy(bold = !item.bold)) }
+                            Tool(Icons.Default.FormatItalic, R.string.italic, on = item.italic) { model.set(item.copy(italic = !item.italic)) }
+                            Tool(SIDES.getValue(item.side), R.string.align) { model.set(item.copy(side = Side.entries[(item.side.ordinal + 1) % Side.entries.size])) }
+                        }
+                        Tool(Icons.Default.ContentCopy, R.string.duplicate) { model.duplicateItem(item) }
+                        Tool(Icons.Default.FlipToFront, R.string.forward, enabled = design.items.last().id != item.id) { model.change { it.moved(item.id, up = true) } }
+                        Tool(Icons.Default.FlipToBack, R.string.backward, enabled = design.items.first().id != item.id) { model.change { it.moved(item.id, up = false) } }
+                        Tool(Icons.Outlined.Delete, R.string.delete) { model.remove(item) }
                     }
                 }
-                Panel.COLOUR -> item?.let { i -> Colours(i.colour) { model.set(i.copy(colour = it)) } }
-                Panel.BACKGROUND -> Colours(design.background, clear = true) { colour -> model.change { it.copy(background = colour) } }
-                Panel.FACES -> item?.let { i ->
-                    val own = remember(i.font) { Fonts.all() }
-                    Strip {
-                        FilterChip(false, onClick = { font.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype", "application/octet-stream")) }, label = { Text(stringResource(R.string.add_font)) })
-                        own.forEach { name -> FilterChip(i.font == name, onClick = { model.set(i.copy(font = name)) }, label = { Text(Fonts.title(name)) }) }
-                        Face.entries.forEach { face -> FilterChip(i.font.isEmpty() && i.face == face, onClick = { model.set(i.copy(face = face, font = "")) }, label = { Text(stringResource(FACES.getValue(face))) }) }
-                    }
-                }
-                Panel.FRAME -> item?.let { i ->
-                    Strip { (Figure.entries - Figure.LINE).forEach { f -> FilterChip(i.figure == f, onClick = { model.set(i.copy(figure = f)) }, label = { Text(stringResource(FIGURES.getValue(f))) }) } }
-                }
-                null -> {}
-            }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                val toggle = { p: Panel -> panel = if (panel == p) null else p }
-                if (item == null) {
-                    Tool(Icons.Default.TextFields, R.string.text) { writing = 0 }
-                    Tool(Icons.Default.Category, R.string.shape, on = panel == Panel.SHAPES) { toggle(Panel.SHAPES) }
-                    Tool(Icons.Default.AddPhotoAlternate, R.string.photo) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                    Tool(Icons.Default.FormatColorFill, R.string.background, on = panel == Panel.BACKGROUND) { toggle(Panel.BACKGROUND) }
-                    Tool(Icons.Default.Layers, R.string.layers, enabled = design.items.isNotEmpty()) { layers = true }
-                } else {
-                    if (item.kind == Kind.TEXT) {
-                        Tool(Icons.Outlined.Edit, R.string.edit) { writing = item.id }
-                        Tool(Icons.Default.TextFormat, R.string.letters, on = panel == Panel.FACES) { toggle(Panel.FACES) }
-                    }
-                    if (item.kind == Kind.PHOTO) {
-                        Tool(Icons.Default.AddPhotoAlternate, R.string.replace) { fill(item) }
-                        Tool(Icons.Default.Category, R.string.shape, on = panel == Panel.FRAME) { toggle(Panel.FRAME) }
-                    }
-                    if (item.kind != Kind.PHOTO) Tool(Icons.Default.Palette, R.string.colour, on = panel == Panel.COLOUR) { toggle(Panel.COLOUR) }
-                    if (item.kind == Kind.TEXT) {
-                        Tool(Icons.Default.FormatBold, R.string.bold, on = item.bold) { model.set(item.copy(bold = !item.bold)) }
-                        Tool(Icons.Default.FormatItalic, R.string.italic, on = item.italic) { model.set(item.copy(italic = !item.italic)) }
-                        Tool(SIDES.getValue(item.side), R.string.align) { model.set(item.copy(side = Side.entries[(item.side.ordinal + 1) % Side.entries.size])) }
-                    }
-                    Tool(Icons.Default.ContentCopy, R.string.duplicate) { model.duplicateItem(item) }
-                    Tool(Icons.Default.FlipToFront, R.string.forward, enabled = design.items.last().id != item.id) { model.change { it.moved(item.id, up = true) } }
-                    Tool(Icons.Default.FlipToBack, R.string.backward, enabled = design.items.first().id != item.id) { model.change { it.moved(item.id, up = false) } }
-                    Tool(Icons.Outlined.Delete, R.string.delete) { model.remove(item) }
-                }
-            }
-        }
+                if (wide) FlowRow(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(8.dp)) { buttons() }
+                else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) { buttons() }
+            },
+        )
     }
     if (layers) LayersSheet(design, state.picked, onPick = { model.pick(it); layers = false }, onMove = { id, up -> model.change { it.moved(id, up) } }, onClose = { layers = false })
     writing?.let { id ->
@@ -242,6 +257,18 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
         }
     }
     if (renaming) TextDialog(stringResource(R.string.rename), design.name, lines = false, onClose = { renaming = false }) { renaming = false; model.rename(it) }
+}
+
+/** The picture over its tools, or beside them when the phone lies on its side. */
+@Composable
+private fun Split(modifier: Modifier, picture: @Composable () -> Unit, tools: @Composable ColumnScope.(wide: Boolean) -> Unit) = BoxWithConstraints(modifier) {
+    if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxHeight()) { picture() }
+        Column(Modifier.width(minOf(400.dp, this@BoxWithConstraints.maxWidth * 0.48f)).fillMaxHeight()) { tools(true) }
+    } else Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) { picture() }
+        tools(false)
+    }
 }
 
 /** Everything on the page, the topmost first, for things that lie under others and are hard to reach with a finger. */

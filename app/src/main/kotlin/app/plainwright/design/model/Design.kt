@@ -162,7 +162,8 @@ fun Item.handles(): List<Handle> = when (kind) {
 
 /** Where a handle sits, seen from the middle of the item. [out] is how far the turning handle stands off. */
 fun Item.handle(handle: Handle, out: Float): Pair<Float, Float> = when (handle) {
-    Handle.RESIZE -> width / 2 to height / 2
+    // Below the corner of something flat, such as one line of text, or it would cover the handle for the width.
+    Handle.RESIZE -> width / 2 to max(height / 2, out * 0.8f)
     Handle.TURN -> 0f to -height / 2 - out
     Handle.WIDTH -> width / 2 to 0f
     Handle.HEIGHT -> 0f to height / 2

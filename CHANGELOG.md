@@ -3,6 +3,18 @@
 Everything added, changed or removed in DesignWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.0.4] - 2026-12-28
+
+### Fixed
+- A template that was only looked at stayed behind in Your designs. It is now kept once something on it changes.
+- Places still waiting for a photo no longer show up in exported files.
+- On a single line of text, the handles for size and width lay on top of each other.
+- With the phone on its side, the page was squeezed into a strip. The tools now stand next to it.
+
+### Changed
+- Fonts are shown in their own letters.
+- The bar at the bottom of the home screen is in DesignWright's own violet.
+
 ## [0.0.3] - 2026-12-27
 
 ### Added

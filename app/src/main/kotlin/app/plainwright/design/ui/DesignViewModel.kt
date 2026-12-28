@@ -129,12 +129,14 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
     }
 
     fun close() {
-        val design = flow.value?.design ?: return
+        val now = flow.value ?: return
+        val design = now.design
         handle.remove<String>(OPEN)
         flow.value = null
         viewModelScope.launch {
-            // A new page that was left empty isn't kept.
-            val nothing = design.items.isEmpty() && design.background == -1 && list.value.orEmpty().none { it.id == design.id }
+            // A new page that was left empty isn't kept, and neither is a template someone only looked at.
+            val new = list.value.orEmpty().none { it.id == design.id }
+            val nothing = new && (design.items.isEmpty() && design.background == -1 || onShelf[design.id] == null && !now.designs.canUndo)
             if (nothing) withContext(Dispatchers.IO) { writing.withLock { shelf.delete(design.id) } }
             else {
                 save(design)
@@ -266,7 +268,9 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
         }
     }
 
-    private fun write(design: Design, kind: Kind, to: OutputStream) {
+    private fun write(whole: Design, kind: Kind, to: OutputStream) {
+        // Places still waiting for a photo are only for the screen.
+        val design = whole.copy(items = whole.items.filterNot { it.kind == What.PHOTO && it.photo.isEmpty() })
         // Read again at their best for this, and let go of straight after.
         val sharp = HashMap<String, Bitmap?>()
         val photo = { name: String -> sharp.getOrPut(name) { runCatching { shelf.photo(design.id, name, SHARP) }.getOrNull() } }
