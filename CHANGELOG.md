@@ -3,6 +3,15 @@
 Everything added, changed or removed in DesignWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.0.5] - 2026-12-28
+
+### Added
+- Export has a page of its own: PNG, JPG or PDF, three sizes with their pixels, and without the background. Save or share from there.
+- Share a photo to DesignWright from the gallery or from another app, and it becomes a page to work on.
+
+### Permissions
+- None, as before.
+
 ## [0.0.4] - 2026-12-28
 
 ### Fixed

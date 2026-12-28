@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.plainwright.common.about.AboutPlainwrightScreen
 import app.plainwright.common.theme.PlainwrightTheme
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) take(intent)
         setContent {
             PlainwrightTheme(accent = DesignViolet, onAccent = Color.White) {
                 var showAbout by rememberSaveable { mutableStateOf(false) }
@@ -69,6 +71,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    /** A photo shared from another app: it becomes a page of its own. */
+    private fun take(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 || intent.action != Intent.ACTION_SEND) return
+        val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        // Only what another app hands over: a file path could point into this app's own folder.
+        if (uri?.scheme == "content") model.createFrom(uri, getString(R.string.design))
     }
 }
 

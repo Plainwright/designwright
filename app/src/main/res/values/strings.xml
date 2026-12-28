@@ -30,11 +30,6 @@
     <string name="rename">Rename</string>
     <string name="page_of">%1$s, a page with %2$d things on it</string>
     <string name="export">Export</string>
-    <string name="save_png">Save as PNG</string>
-    <string name="save_jpg">Save as JPG</string>
-    <string name="save_pdf">Save as PDF</string>
-    <string name="share_picture">Share picture</string>
-    <string name="share_pdf">Share PDF</string>
 
     <string name="saved">Saved</string>
     <string name="saved_gallery">Saved to your gallery</string>
@@ -137,4 +132,14 @@
     <string name="t_award">Award</string>
     <string name="t_logo_round">Round logo</string>
     <string name="t_logo_word">Word and shapes</string>
+    <string name="png_note">Sharp letters and edges. Good for posts and logos.</string>
+    <string name="jpg_note">A smaller file. Good for pages with photos.</string>
+    <string name="pdf_note">At its real size on paper, for printing.</string>
+    <string name="small">Small</string>
+    <string name="normal">Normal</string>
+    <string name="double_size">Double</string>
+    <string name="pixels">%1$d × %2$d</string>
+    <string name="without_background">Without the background</string>
+    <string name="share">Share</string>
+    <string name="save">Save</string>
 </resources>

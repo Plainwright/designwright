@@ -12,6 +12,7 @@ artwork, icons or text was copied from them, and nothing here may be. DesignWrig
 | Pick a size first, then a page to work on | Canva | Eleven sizes at the top of the home screen. **0.0.2** |
 | Templates sorted by what they are for, with an empty page always first | Canva | Same, and every one is free and works offline. **0.0.3** |
 | A photo dropped into a shape, and swapped without losing its place | Canva | Photos fill their box, in any shape. Replace swaps them. **0.0.3** |
+| Share, then the kind of file and its size | Canva | Export: both on one page, for saving and for sharing. **0.0.5** |
 | A size of your own | Canva | At the end of the row of sizes, in pixels. **0.0.3** |
 | Your designs as small pictures | Canva | Their own tab, the last changed first. **0.0.2** |
 | Tap a thing to pick it, drag it, and size and turn it with two fingers | Canva | Same, and with handles for one finger. **0.0.2** |
@@ -30,4 +31,5 @@ artwork, icons or text was copied from them, and nothing here may be. DesignWrig
 - **0.0.2:** text, shapes and photos on a page, and exporting as PNG, JPG or PDF.
 - **0.0.3:** templates, more sizes, photos in shapes, fonts of your own, and layers.
 - **0.0.4:** a layout for a phone on its side, cleaner exports, and fixes.
+- **0.0.5:** an export page with sizes, and photos shared from other apps.
 - **Not yet, still to come:** more letters built in, your own colours and logo, and cutting out the background of a photo.
