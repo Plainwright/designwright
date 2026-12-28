@@ -90,4 +90,45 @@ class DesignTest {
         // A page from a later version, with something this one doesn't know, still opens.
         assertEquals("x", json.decodeFromString<Design>("""{"id":"x","name":"n","format":"A4","later":[1]}""").id)
     }
+
+    @Test fun aPhotoFillsItsBox() {
+        assertEquals(listOf(500, 0, 3500, 3000), filling(4000, 3000, 1f).toList())
+        assertEquals(listOf(0, 375, 4000, 2625), filling(4000, 3000, 16 / 9f).toList())
+        val (l, t, r, b) = filling(10, 9000, 50f)
+        assertTrue(l == 0 && r == 10 && b - t == 1)
+    }
+
+    @Test fun aPageOfItsOwnSize() {
+        val d = Design("a", "b", Format.CUSTOM, wide = 1200, high = 300)
+        assertEquals(1200 to 300, d.width to d.height)
+        assertEquals(1080 to 1080, Design("a", "b", Format.SQUARE, wide = 5, high = 5).let { it.width to it.height })
+        assertEquals(600f, d.points)
+    }
+
+    /** Letters are measured on the phone; here a rough guess, wide on the safe side, has to do. */
+    @Test fun templatesFitTheirPages() {
+        assertEquals(TEMPLATES.size, TEMPLATES.map(Template::id).toSet().size)
+        assertTrue(Purpose.entries.all { p -> TEMPLATES.any { it.purpose == p } })
+        val fit = { i: Item ->
+            val perLine = (i.width / (i.size * 0.56f)).toInt().coerceAtLeast(1)
+            i.copy(height = i.text.split('\n').sumOf { (it.length + perLine - 1) / perLine } * i.size * 1.2f)
+        }
+        val wrong = mutableListOf<String>()
+        for (template in TEMPLATES) {
+            val d = template.design("id", "Name", fit)
+            assertEquals(d.items.size, d.items.map(Item::id).toSet().size)
+            val texts = d.items.filter { it.kind == Kind.TEXT }
+            for (i in texts) {
+                if (!(i.y - i.height / 2 >= 0 && i.y + i.height / 2 <= d.height * 1.001f && i.x - i.width / 2 >= -0.5f && i.x + i.width / 2 <= d.width + 0.5f)) wrong += "${template.id}: ${i.text} leaves the page"
+                i.text.split('\n', ' ').forEach { word -> if (word.length * i.size * 0.5f > i.width * 1.25f) wrong += "${template.id}: $word is too wide" }
+                // A single mark fills only the top of its box, so it may hang over what is below.
+                for (o in texts) if (o.id > i.id && i.side == o.side && i.text.length > 1) {
+                    val apart = minOf(i.y + i.height / 2, o.y + o.height / 2) - maxOf(i.y - i.height / 2, o.y - o.height / 2)
+                    val beside = minOf(i.x + i.width / 2, o.x + o.width / 2) <= maxOf(i.x - i.width / 2, o.x - o.width / 2)
+                    if (!beside && apart > i.size * 0.35f) wrong += "${template.id}: ${i.text} and ${o.text} overlap by $apart"
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
 }

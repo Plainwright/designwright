@@ -43,7 +43,8 @@ import kotlin.math.min
 
 /**
  * The page. A tap picks a thing, a finger moves it, two fingers size and turn it, and so do its handles. Changes show at once and are
- * handed to [onChange] when the fingers let go. A tap on text that is already picked opens it with [onEdit].
+ * handed to [onChange] when the fingers let go. A tap on text that is already picked, or
+ * on an empty place for a photo, opens it with [onEdit].
  */
 @Composable
 fun PageView(
@@ -122,7 +123,7 @@ fun PageView(
                 if (!moved && !twice) {
                     if (target == null) onPick(null)
                     else if (target.id != chosen) onPick(target.id)
-                    else if (target.kind == Kind.TEXT && pull == null) onEdit(target)
+                    else if ((target.kind == Kind.TEXT || target.kind == Kind.PHOTO && target.photo.isEmpty()) && pull == null) onEdit(target)
                 }
                 live = null
                 guides = false to false

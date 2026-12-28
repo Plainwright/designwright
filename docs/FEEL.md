@@ -9,8 +9,11 @@ artwork, icons or text was copied from them, and nothing here may be. DesignWrig
 
 | Habit | Seen in | DesignWright |
 |---|---|---|
-| Pick a size first, then a page to work on | Canva | Seven sizes at the top of the home screen. **0.0.2** |
-| Your designs below it, as small pictures | Canva | Same, the last changed first. **0.0.2** |
+| Pick a size first, then a page to work on | Canva | Eleven sizes at the top of the home screen. **0.0.2** |
+| Templates sorted by what they are for, with an empty page always first | Canva | Same, and every one is free and works offline. **0.0.3** |
+| A photo dropped into a shape, and swapped without losing its place | Canva | Photos fill their box, in any shape. Replace swaps them. **0.0.3** |
+| A size of your own | Canva | At the end of the row of sizes, in pixels. **0.0.3** |
+| Your designs as small pictures | Canva | Their own tab, the last changed first. **0.0.2** |
 | Tap a thing to pick it, drag it, and size and turn it with two fingers | Canva | Same, and with handles for one finger. **0.0.2** |
 | Things click onto the middle, with a line that shows it | Canva | Same. **0.0.2** |
 | The row at the bottom changes with what is picked | Canva | Same. **0.0.2** |
@@ -25,4 +28,5 @@ artwork, icons or text was copied from them, and nothing here may be. DesignWrig
 
 - **0.0.1:** the empty first version.
 - **0.0.2:** text, shapes and photos on a page, and exporting as PNG, JPG or PDF.
-- **Not yet, still to come:** templates, more letters, layers in a list, your own colours and logo, and cutting out the background of a photo.
+- **0.0.3:** templates, more sizes, photos in shapes, fonts of your own, and layers.
+- **Not yet, still to come:** more letters built in, your own colours and logo, and cutting out the background of a photo.

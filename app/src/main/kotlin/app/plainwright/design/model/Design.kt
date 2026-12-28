@@ -14,6 +14,10 @@ import kotlin.math.sin
 enum class Format(val width: Int, val height: Int, val points: Float, val scale: Int) {
     SQUARE(1080, 1080, 540f, 1), PORTRAIT(1080, 1350, 540f, 1), STORY(1080, 1920, 540f, 1),
     A4(1240, 1754, 595f, 2), A4_WIDE(1754, 1240, 842f, 2), CARD(1240, 874, 420f, 2), SLIDE(1920, 1080, 960f, 1),
+    FLYER(874, 1240, 420f, 2), BUSINESS(1004, 650, 241f, 1), LOGO(1000, 1000, 500f, 1), WALLPAPER(1080, 2340, 540f, 1),
+
+    /** A page of its own size, which the design carries. */
+    CUSTOM(1080, 1080, 540f, 1),
 }
 
 @Serializable enum class Kind { TEXT, SHAPE, PHOTO }
@@ -44,8 +48,10 @@ data class Item(
     val italic: Boolean = false,
     val side: Side = Side.MIDDLE,
     val figure: Figure = Figure.RECTANGLE,
-    /** The file of a photo, next to the design. */
+    /** The file of a photo, next to the design. Empty for a place in a template where a photo goes. It fills its box, whose shape is [figure]. */
     val photo: String = "",
+    /** The file of letters someone added, instead of [face]. */
+    val font: String = "",
 ) {
     /** Where a spot on the page is as seen from this item: from its middle, and straightened. */
     fun local(px: Float, py: Float): Pair<Float, Float> {
@@ -83,9 +89,15 @@ data class Design(
     val background: Int = -1,
     val items: List<Item> = emptyList(),
     val changedAt: Long = 0,
+    /** The size of a [Format.CUSTOM] page. */
+    val wide: Int = 0,
+    val high: Int = 0,
 ) {
-    val width: Int get() = format.width
-    val height: Int get() = format.height
+    val width: Int get() = if (format == Format.CUSTOM && wide > 0) wide else format.width
+    val height: Int get() = if (format == Format.CUSTOM && high > 0) high else format.height
+
+    /** Its width on paper, in points. */
+    val points: Float get() = if (format == Format.CUSTOM) width / 2f else format.points
 
     fun item(id: Int?): Item? = items.firstOrNull { it.id == id }
 
@@ -105,6 +117,21 @@ data class Design(
 
     /** The topmost thing under a finger. */
     fun at(px: Float, py: Float, slack: Float): Item? = items.lastOrNull { it.touches(px, py, 0f) } ?: items.lastOrNull { it.touches(px, py, slack) }
+}
+
+/** The sides a page of someone's own size may have. */
+val SIDES = 100..4000
+
+/**
+ * The part of a [width] by [height] photo that fills a box whose width is [shape] times its height: left, top, right and bottom. It is as
+ * much of the photo as can be, from its middle.
+ */
+fun filling(width: Int, height: Int, shape: Float): IntArray {
+    val w = min(width.toFloat(), height * shape).roundToInt().coerceIn(1, width)
+    val h = min(height.toFloat(), width / shape).roundToInt().coerceIn(1, height)
+    val left = (width - w) / 2
+    val top = (height - h) / 2
+    return intArrayOf(left, top, left + w, top + h)
 }
 
 /** An item where the finger wants it, and which middle lines of the page it clicked onto. */
@@ -127,11 +154,10 @@ fun angled(angle: Float, reach: Float = 4f): Float {
 /** What can be pulled on the thing that is picked. */
 enum class Handle { RESIZE, TURN, WIDTH, HEIGHT }
 
-/** The handles a thing has. Letters get their height from their size, and a photo keeps its shape. */
+/** The handles a thing has. Letters get their height from their size. A photo fills whatever shape its box is pulled to. */
 fun Item.handles(): List<Handle> = when (kind) {
     Kind.TEXT -> listOf(Handle.RESIZE, Handle.TURN, Handle.WIDTH)
-    Kind.PHOTO -> listOf(Handle.RESIZE, Handle.TURN)
-    Kind.SHAPE -> if (figure == Figure.LINE) listOf(Handle.RESIZE, Handle.TURN, Handle.WIDTH, Handle.HEIGHT) else Handle.entries
+    Kind.PHOTO, Kind.SHAPE -> Handle.entries
 }
 
 /** Where a handle sits, seen from the middle of the item. [out] is how far the turning handle stands off. */
