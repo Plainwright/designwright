@@ -166,10 +166,12 @@ object Painter {
         val scale = design.points / design.width
         val document = PdfDocument()
         try {
-            val page = document.startPage(PdfDocument.PageInfo.Builder(design.points.roundToInt(), (design.height * scale).roundToInt(), 1).create())
-            page.canvas.scale(scale, scale)
-            draw(page.canvas, design, photo)
-            document.finishPage(page)
+            for (i in 0 until design.pages) {
+                val page = document.startPage(PdfDocument.PageInfo.Builder(design.points.roundToInt(), (design.height * scale).roundToInt(), i + 1).create())
+                page.canvas.scale(scale, scale)
+                draw(page.canvas, design.page(i), photo)
+                document.finishPage(page)
+            }
             document.writeTo(to)
         } finally {
             document.close()

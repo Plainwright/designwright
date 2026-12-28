@@ -76,7 +76,7 @@ class Shelf(context: Context) {
 
     /** Throws away photos no design needs any more: ones that were taken off the page and can't come back with Undo. */
     fun tidy(design: Design) {
-        val used = design.items.map { it.photo }.toSet()
+        val used = design.photos()
         folder(design.id).listFiles().orEmpty().filter { it.name.startsWith("photo-") && it.name !in used }.forEach(File::delete)
     }
 

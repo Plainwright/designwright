@@ -115,7 +115,8 @@ class DesignTest {
         }
         val wrong = mutableListOf<String>()
         for (template in TEMPLATES) {
-            val d = template.design("id", "Name", fit)
+            val whole = template.design("id", "Name", fit)
+            for (d in (0 until whole.pages).map(whole::page)) {
             assertEquals(d.items.size, d.items.map(Item::id).toSet().size)
             val texts = d.items.filter { it.kind == Kind.TEXT }
             for (i in texts) {
@@ -127,6 +128,7 @@ class DesignTest {
                     val beside = minOf(i.x + i.width / 2, o.x + o.width / 2) <= maxOf(i.x - i.width / 2, o.x - o.width / 2)
                     if (!beside && apart > i.size * 0.35f) wrong += "${template.id}: ${i.text} and ${o.text} overlap by $apart"
                 }
+            }
             }
         }
         assertEquals(emptyList<String>(), wrong)

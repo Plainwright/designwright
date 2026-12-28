@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -50,12 +53,16 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.TextFormat
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -68,6 +75,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -75,6 +83,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -84,7 +93,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -97,6 +109,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.plainwright.design.R
 import app.plainwright.design.data.Exports
 import app.plainwright.design.data.Kind as File
@@ -108,16 +121,26 @@ import app.plainwright.design.model.Figure
 import app.plainwright.design.model.Item
 import app.plainwright.design.model.Kind
 import app.plainwright.design.model.Large
+import app.plainwright.design.model.MOST_PAGES
 import app.plainwright.design.model.Side
+import app.plainwright.design.model.Style
+import app.plainwright.design.model.hex
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** What the row above the tools is showing. */
-private enum class Panel { SHAPES, COLOUR, FACES, BACKGROUND, FRAME }
+private enum class Panel { SHAPES, COLOUR, FACES, BACKGROUND, FRAME, LOGOS, STYLES }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostState) {
     val design = state.design
     val item = state.item
+    val brand by model.brand.collectAsStateWithLifecycle()
+    // The colour picker, and whether it is for the background.
+    var picking by rememberSaveable(design.id) { mutableStateOf<Boolean?>(null) }
+    var styling by rememberSaveable(design.id) { mutableStateOf(false) }
     var panel by rememberSaveable(design.id) { mutableStateOf<Panel?>(null) }
     // The text being written: 0 for a new one, else the id of the one being changed.
     var writing by rememberSaveable(design.id) { mutableStateOf<Int?>(null) }
@@ -176,6 +199,7 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
                         onPick = model::pick, onChange = model::set, onEdit = { if (it.kind == Kind.PHOTO) fill(it) else writing = it.id },
                     )
                     if (state.working) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+                    if (item == null) Pages(state, model, Modifier.align(Alignment.BottomCenter))
                 }
             },
             tools = { wide ->
@@ -185,8 +209,23 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
                             FilterChip(false, onClick = { panel = null; model.addShape(figure, FIRST_SHAPE) }, label = { Text(stringResource(FIGURES.getValue(figure))) })
                         }
                     }
-                    Panel.COLOUR -> item?.let { i -> Colours(i.colour) { model.set(i.copy(colour = it)) } }
-                    Panel.BACKGROUND -> Colours(design.background, clear = true) { colour -> model.change { it.copy(background = colour) } }
+                    Panel.COLOUR -> item?.let { i -> Colours(i.colour, brand.colours, onOwn = { picking = false }) { model.set(i.copy(colour = it)) } }
+                    Panel.BACKGROUND -> Colours(design.background, brand.colours, clear = true, onOwn = { picking = true }) { colour -> model.change { it.copy(background = colour) } }
+                    Panel.LOGOS -> Strip {
+                        brand.logos.forEach { name ->
+                            val picture by produceState<ImageBitmap?>(null, name) { value = model.logo(name)?.asImageBitmap() }
+                            val spoken = stringResource(R.string.logo)
+                            Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)).clickable { panel = null; model.useLogo(name) }.semantics { contentDescription = spoken }.padding(6.dp)) {
+                                picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                            }
+                        }
+                    }
+                    Panel.STYLES -> item?.let { i ->
+                        Strip {
+                            FilterChip(false, onClick = { styling = true }, label = { Text(stringResource(R.string.save_style)) })
+                            brand.styles.forEach { s -> FilterChip(false, onClick = { model.set(s.on(i, design.width)) }, label = { Text(s.name, fontFamily = remember(s) { FontFamily(Fonts.get(s.font) ?: Painter.typeface(s.face)) }) }) }
+                        }
+                    }
                     Panel.FACES -> item?.let { i ->
                         val own = remember(i.font) { Fonts.all() }
                         Strip {
@@ -207,12 +246,14 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
                         Tool(Icons.Default.TextFields, R.string.text) { writing = 0 }
                         Tool(Icons.Default.Category, R.string.shape, on = panel == Panel.SHAPES) { toggle(Panel.SHAPES) }
                         Tool(Icons.Default.AddPhotoAlternate, R.string.photo) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        if (brand.logos.isNotEmpty()) Tool(Icons.Default.Verified, R.string.logo, on = panel == Panel.LOGOS) { toggle(Panel.LOGOS) }
                         Tool(Icons.Default.FormatColorFill, R.string.background, on = panel == Panel.BACKGROUND) { toggle(Panel.BACKGROUND) }
                         Tool(Icons.Default.Layers, R.string.layers, enabled = design.items.isNotEmpty()) { layers = true }
                     } else {
                         if (item.kind == Kind.TEXT) {
                             Tool(Icons.Outlined.Edit, R.string.edit) { writing = item.id }
                             Tool(Icons.Default.TextFormat, R.string.letters, on = panel == Panel.FACES) { toggle(Panel.FACES) }
+                        Tool(Icons.Default.Style, R.string.styles, on = panel == Panel.STYLES) { toggle(Panel.STYLES) }
                         }
                         if (item.kind == Kind.PHOTO) {
                             Tool(Icons.Default.AddPhotoAlternate, R.string.replace) { fill(item) }
@@ -235,7 +276,19 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
             },
         )
     }
-    if (saving) ExportSheet(design, onClose = { saving = false }, onShare = { saving = false; model.share(it) }, onSave = { export ->
+    picking?.let { ground ->
+        ColourPicker(if (ground) design.background else item?.colour ?: 0, onClose = { picking = null }) { c ->
+            picking = null
+            // Kept, so that the same colour is there for the next thing.
+            model.changeBrand { it.with(c) }
+            if (ground) model.change { it.copy(background = c) } else item?.let { model.set(it.copy(colour = c)) }
+        }
+    }
+    if (styling && item != null) TextDialog(stringResource(R.string.save_style), "", lines = false, onClose = { styling = false }) { name ->
+        styling = false
+        if (name.isNotBlank()) model.changeBrand { it.with(Style.of(name.trim().take(24), item, design.width)) }
+    }
+    if (saving) ExportSheet(design, state.whole.pages, gallery, onClose = { saving = false }, onShare = { saving = false; model.share(it) }, onSave = { export ->
         saving = false
         large = export.large
         clear = export.clear
@@ -274,6 +327,32 @@ private fun Split(modifier: Modifier, picture: @Composable () -> Unit, tools: @C
     }
 }
 
+/** Which page is out, the way to the others, and a menu to add, copy, move and delete them. */
+@Composable
+private fun Pages(state: DesignState, model: DesignViewModel, modifier: Modifier = Modifier) {
+    var menu by remember { mutableStateOf(false) }
+    val n = state.whole.pages
+    Surface(modifier.padding(bottom = 6.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), shadowElevation = 2.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (n > 1) IconButton(onClick = { model.turnTo(state.page - 1) }, enabled = state.page > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.page_before)) }
+            Box {
+                TextButton(onClick = { menu = true }) { Text(if (n > 1) stringResource(R.string.page_number, state.page + 1, n) else stringResource(R.string.add_page), color = MaterialTheme.colorScheme.onSurface) }
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    val choice = @Composable { text: Int, on: Boolean, action: () -> Unit -> DropdownMenuItem(text = { Text(stringResource(text)) }, enabled = on, onClick = { menu = false; action() }) }
+                    choice(R.string.new_page, n < MOST_PAGES) { model.addPage(copy = false) }
+                    choice(R.string.copy_page, n < MOST_PAGES) { model.addPage(copy = true) }
+                    if (n > 1) {
+                        choice(R.string.page_earlier, state.page > 0) { model.movePage(-1) }
+                        choice(R.string.page_later, state.page < n - 1) { model.movePage(1) }
+                        choice(R.string.delete_page, true) { model.removePage() }
+                    }
+                }
+            }
+            if (n > 1) IconButton(onClick = { model.turnTo(state.page + 1) }, enabled = state.page < n - 1) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.page_after)) }
+        }
+    }
+}
+
 /** Everything on the page, the topmost first, for things that lie under others and are hard to reach with a finger. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -307,11 +386,12 @@ private fun Strip(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Colours(chosen: Int, clear: Boolean = false, onPick: (Int) -> Unit) = Strip {
+private fun Colours(chosen: Int, own: List<Int>, clear: Boolean = false, onOwn: () -> Unit, onPick: (Int) -> Unit) = Strip {
     val none = stringResource(R.string.clear)
     if (clear) FilterChip(chosen == 0, onClick = { onPick(0) }, label = { Text(none) })
-    COLOURS.forEach { (colour, name) ->
-        val spoken = stringResource(name)
+    FilterChip(false, onClick = onOwn, label = { Text(stringResource(R.string.own_colour)) })
+    (own.map { it to null } + COLOURS.filter { it.first !in own }).forEach { (colour, name) ->
+        val spoken = name?.let { stringResource(it) } ?: hex(colour)
         Box(
             Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.RadioButton) { onPick(colour) }.semantics { contentDescription = spoken; selected = colour == chosen }
                 .border(if (colour == chosen) 3.dp else 0.dp, if (colour == chosen) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)

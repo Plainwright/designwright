@@ -3,6 +3,22 @@
 Everything added, changed or removed in DesignWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.1.0] - 2026-12-28
+
+The first test release. The APK on the Releases page is signed and has a SHA-256 checksum next to it.
+
+### Added
+- **Your brand:** your colours, logos and ways to write in one place, ready in every design.
+- **Any colour:** a picker with a square, a bar and the colour's number. Colours you pick are kept.
+- **Several pages** in one design, up to 30: add, copy, move and delete them. A PDF holds them all, and pictures can be made of every page at once.
+- **24 more templates,** 46 in all, among them a whole talk and a carousel post.
+
+### Changed
+- Selected buttons, sheets and menus are in DesignWright's own colours, with a lighter violet in dark mode.
+
+### Permissions
+- None, as before.
+
 ## [0.0.5] - 2026-12-28
 
 ### Added

@@ -47,6 +47,20 @@ object Exports {
         (context.contentResolver.openOutputStream(uri) ?: throw IOException("Can't write there")).use(write)
     }
 
+    /** Several files at once, each written by [write] with its number. */
+    fun share(context: Context, name: String, kind: Kind, count: Int, write: (Int, OutputStream) -> Unit): Intent {
+        val folder = File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+        val uris = ArrayList<Uri>()
+        for (i in 0 until count) {
+            val file = File(folder, fileName("$name ${i + 1}", kind))
+            file.outputStream().use { write(i, it) }
+            uris += FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        }
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType(kind.type).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+        return Intent.createChooser(send, null)
+    }
+
     /** The copy is only for sharing; the next one replaces it. */
     fun share(context: Context, name: String, kind: Kind, write: (OutputStream) -> Unit): Intent {
         val folder = File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
