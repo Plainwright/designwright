@@ -267,7 +267,8 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
                                 sliding = if (straight) Painter.snug(now.copy(bend = 0f), design.width * 0.86f) else Painter.fitted(now.copy(bend = by))
                             }
                             Slide(stringResource(R.string.letter_space), now.spacing, -0.08f..0.6f, done) { sliding = Painter.fitted(now.copy(spacing = if (kotlin.math.abs(it) < 0.015f) 0f else it)) }
-                            if (now.bend == 0f) Slide(stringResource(R.string.line_space), now.leading, 0.7f..2f, done) { sliding = Painter.fitted(now.copy(leading = it)) }
+                            // A bent line is only one, but the slider stays, or the page would jump while a finger is on the other one.
+                            Slide(stringResource(R.string.line_space), now.leading, 0.7f..2f, done, enabled = now.bend == 0f) { sliding = Painter.fitted(now.copy(leading = it)) }
                             Text(stringResource(R.string.behind), Modifier.padding(start = 20.dp, top = 4.dp), style = MaterialTheme.typography.bodyMedium)
                             Colours(i.behind, brand.colours, clear = true, onOwn = { picking = Picking.BEHIND }) { model.set(i.copy(behind = it)) }
                         }
@@ -508,11 +509,11 @@ private fun Colours(chosen: Int, own: List<Int>, clear: Boolean = false, onOwn: 
 
 /** A slider with its name in front, for one of the panels. */
 @Composable
-private fun Slide(name: String, value: Float, range: ClosedFloatingPointRange<Float>, onDone: () -> Unit, onChange: (Float) -> Unit) {
+private fun Slide(name: String, value: Float, range: ClosedFloatingPointRange<Float>, onDone: () -> Unit, enabled: Boolean = true, onChange: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium)
         // A drag that starts at the side of the screen is for the slider, not for Back.
-        Slider(value.coerceIn(range), onChange, Modifier.weight(1f).height(40.dp).systemGestureExclusion().semantics { contentDescription = name }, valueRange = range, onValueChangeFinished = onDone)
+        Slider(value.coerceIn(range), onChange, Modifier.weight(1f).height(40.dp).systemGestureExclusion().semantics { contentDescription = name }, enabled = enabled, valueRange = range, onValueChangeFinished = onDone)
     }
 }
 
