@@ -1,0 +1,286 @@
+package app.plainwright.design.ui
+
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.FlipToBack
+import androidx.compose.material.icons.filled.FlipToFront
+import androidx.compose.material.icons.filled.FormatAlignCenter
+import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.FormatItalic
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.TextFormat
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.plainwright.design.R
+import app.plainwright.design.data.Exports
+import app.plainwright.design.model.Face
+import app.plainwright.design.model.Figure
+import app.plainwright.design.model.Item
+import app.plainwright.design.model.Kind
+import app.plainwright.design.model.Side
+import app.plainwright.design.data.Kind as File
+
+/** What the row above the tools is showing. */
+private enum class Panel { SHAPES, COLOUR, FACES, BACKGROUND }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostState) {
+    val design = state.design
+    val item = state.item
+    var panel by rememberSaveable(design.id) { mutableStateOf<Panel?>(null) }
+    // The text being written: 0 for a new one, else the id of the one being changed.
+    var writing by rememberSaveable(design.id) { mutableStateOf<Int?>(null) }
+    var renaming by rememberSaveable(design.id) { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    // A panel that belongs to a picked thing goes with it.
+    LaunchedEffect(state.picked) { panel = null }
+    BackHandler {
+        when {
+            panel != null -> panel = null
+            item != null -> model.pick(null)
+            else -> model.close()
+        }
+    }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(model::addPhoto) }
+    val png = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.PNG.type)) { uri -> uri?.let { model.toPlace(File.PNG, it) } }
+    val jpg = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.JPG.type)) { uri -> uri?.let { model.toPlace(File.JPG, it) } }
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.PDF.type)) { uri -> uri?.let { model.toPlace(File.PDF, it) } }
+    val gallery = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    val change = stringResource(R.string.rename)
+                    Text(
+                        design.name, Modifier.clickable(onClickLabel = change) { renaming = true }.padding(vertical = 12.dp),
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = { IconButton(onClick = model::close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                actions = {
+                    IconButton(onClick = model::undo, enabled = state.designs.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
+                    IconButton(onClick = model::redo, enabled = state.designs.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.redo)) }
+                    Box(Modifier.padding(horizontal = 8.dp)) {
+                        Button(onClick = { saving = true }, enabled = !state.working) { Text(stringResource(R.string.export), fontWeight = FontWeight.Bold) }
+                        DropdownMenu(saving, onDismissRequest = { saving = false }) {
+                            val choice = @Composable { text: Int, action: () -> Unit -> DropdownMenuItem(text = { Text(stringResource(text)) }, onClick = { saving = false; action() }) }
+                            choice(R.string.save_png) { if (gallery) model.toGallery(File.PNG) else png.launch(Exports.fileName(design.name, File.PNG)) }
+                            choice(R.string.save_jpg) { if (gallery) model.toGallery(File.JPG) else jpg.launch(Exports.fileName(design.name, File.JPG)) }
+                            choice(R.string.save_pdf) { pdf.launch(Exports.fileName(design.name, File.PDF)) }
+                            HorizontalDivider()
+                            choice(R.string.share_picture) { model.share(File.PNG) }
+                            choice(R.string.share_pdf) { model.share(File.PDF) }
+                        }
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(bar) },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
+                PageView(
+                    design, state.picked, stringResource(R.string.page_of, design.name, design.items.size), photo = { model.photo(design.id, it) },
+                    onPick = model::pick, onChange = model::set, onEdit = { writing = it.id },
+                )
+                if (state.working) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+            }
+            when (panel) {
+                Panel.SHAPES -> Strip {
+                    Figure.entries.forEach { figure ->
+                        FilterChip(false, onClick = { panel = null; model.addShape(figure, FIRST_SHAPE) }, label = { Text(stringResource(FIGURES.getValue(figure))) })
+                    }
+                }
+                Panel.COLOUR -> item?.let { i -> Colours(i.colour) { model.set(i.copy(colour = it)) } }
+                Panel.BACKGROUND -> Colours(design.background, clear = true) { colour -> model.change { it.copy(background = colour) } }
+                Panel.FACES -> item?.let { i ->
+                    Strip { Face.entries.forEach { face -> FilterChip(i.face == face, onClick = { model.set(i.copy(face = face)) }, label = { Text(stringResource(FACES.getValue(face))) }) } }
+                }
+                null -> {}
+            }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                val toggle = { p: Panel -> panel = if (panel == p) null else p }
+                if (item == null) {
+                    Tool(Icons.Default.TextFields, R.string.text) { writing = 0 }
+                    Tool(Icons.Default.Category, R.string.shape, on = panel == Panel.SHAPES) { toggle(Panel.SHAPES) }
+                    Tool(Icons.Default.AddPhotoAlternate, R.string.photo) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    Tool(Icons.Default.FormatColorFill, R.string.background, on = panel == Panel.BACKGROUND) { toggle(Panel.BACKGROUND) }
+                } else {
+                    if (item.kind == Kind.TEXT) {
+                        Tool(Icons.Outlined.Edit, R.string.edit) { writing = item.id }
+                        Tool(Icons.Default.TextFormat, R.string.letters, on = panel == Panel.FACES) { toggle(Panel.FACES) }
+                    }
+                    if (item.kind != Kind.PHOTO) Tool(Icons.Default.Palette, R.string.colour, on = panel == Panel.COLOUR) { toggle(Panel.COLOUR) }
+                    if (item.kind == Kind.TEXT) {
+                        Tool(Icons.Default.FormatBold, R.string.bold, on = item.bold) { model.set(item.copy(bold = !item.bold)) }
+                        Tool(Icons.Default.FormatItalic, R.string.italic, on = item.italic) { model.set(item.copy(italic = !item.italic)) }
+                        Tool(SIDES.getValue(item.side), R.string.align) { model.set(item.copy(side = Side.entries[(item.side.ordinal + 1) % Side.entries.size])) }
+                    }
+                    Tool(Icons.Default.ContentCopy, R.string.duplicate) { model.duplicateItem(item) }
+                    Tool(Icons.Default.FlipToFront, R.string.forward, enabled = design.items.last().id != item.id) { model.change { it.moved(item.id, up = true) } }
+                    Tool(Icons.Default.FlipToBack, R.string.backward, enabled = design.items.first().id != item.id) { model.change { it.moved(item.id, up = false) } }
+                    Tool(Icons.Outlined.Delete, R.string.delete) { model.remove(item) }
+                }
+            }
+        }
+    }
+    writing?.let { id ->
+        val old = design.item(id)
+        TextDialog(stringResource(if (old == null) R.string.new_text else R.string.edit_text), old?.text.orEmpty(), lines = true, onClose = { writing = null }) { text ->
+            writing = null
+            when {
+                old == null -> if (text.isNotBlank()) model.addText(text)
+                text.isBlank() -> model.remove(old)
+                else -> model.set(old.copy(text = text))
+            }
+        }
+    }
+    if (renaming) TextDialog(stringResource(R.string.rename), design.name, lines = false, onClose = { renaming = false }) { renaming = false; model.rename(it) }
+}
+
+@Composable
+private fun Strip(content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(64.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+}
+
+@Composable
+private fun Colours(chosen: Int, clear: Boolean = false, onPick: (Int) -> Unit) = Strip {
+    val none = stringResource(R.string.clear)
+    if (clear) FilterChip(chosen == 0, onClick = { onPick(0) }, label = { Text(none) })
+    COLOURS.forEach { (colour, name) ->
+        val spoken = stringResource(name)
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.RadioButton) { onPick(colour) }.semantics { contentDescription = spoken; selected = colour == chosen }
+                .border(if (colour == chosen) 3.dp else 0.dp, if (colour == chosen) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                .padding(6.dp).background(Color(colour), CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+        )
+    }
+}
+
+@Composable
+private fun Tool(icon: ImageVector, text: Int, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.semantics { selected = on }) {
+        val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = tint)
+            Text(stringResource(text), color = tint, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun TextDialog(title: String, text: String, lines: Boolean, onClose: () -> Unit, onDone: (String) -> Unit) {
+    var value by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value, onValueChange = { value = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = !lines, maxLines = 6,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onDone(value.text) }) { Text(stringResource(R.string.done)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+private const val FIRST_SHAPE = 0xFF7C3AED.toInt()
+
+private val COLOURS = listOf(
+    0xFFFFFFFF.toInt() to R.string.white, 0xFFF2EEE6.toInt() to R.string.cream, 0xFF9CA3AF.toInt() to R.string.grey, 0xFF374151.toInt() to R.string.dark_grey,
+    Item.INK to R.string.black, 0xFFDC2626.toInt() to R.string.red, 0xFFEA580C.toInt() to R.string.orange, 0xFFF59E0B.toInt() to R.string.amber,
+    0xFFFDE047.toInt() to R.string.yellow, 0xFF65A30D.toInt() to R.string.green, 0xFF166534.toInt() to R.string.dark_green, 0xFF0D9488.toInt() to R.string.teal,
+    0xFF38BDF8.toInt() to R.string.light_blue, 0xFF2563EB.toInt() to R.string.blue, 0xFF1E3A8A.toInt() to R.string.dark_blue, FIRST_SHAPE to R.string.violet,
+    0xFFC026D3.toInt() to R.string.purple, 0xFFDB2777.toInt() to R.string.pink, 0xFFFBCFE8.toInt() to R.string.light_pink, 0xFF92603A.toInt() to R.string.brown,
+)
+
+private val FIGURES = mapOf(
+    Figure.RECTANGLE to R.string.rectangle, Figure.ROUNDED to R.string.rounded, Figure.OVAL to R.string.oval,
+    Figure.TRIANGLE to R.string.triangle, Figure.STAR to R.string.star, Figure.LINE to R.string.line,
+)
+
+private val FACES = mapOf(
+    Face.SANS to R.string.sans, Face.SERIF to R.string.serif, Face.NARROW to R.string.narrow,
+    Face.MONO to R.string.mono, Face.CASUAL to R.string.casual, Face.SCRIPT to R.string.script,
+)
+
+private val SIDES = mapOf(Side.LEFT to Icons.AutoMirrored.Filled.FormatAlignLeft, Side.MIDDLE to Icons.Default.FormatAlignCenter, Side.RIGHT to Icons.AutoMirrored.Filled.FormatAlignRight)

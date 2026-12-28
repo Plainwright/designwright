@@ -4,7 +4,7 @@
 
 A free, open-source app for posters and social graphics for Android, part of [Plainwright](https://plainwright.app): everyday apps with no ads, no paywalls and no account.
 
-> **Status: in development, version 0.0.1.** There is no release yet. The features below are the plan and may change before release.
+> **Status: in development, version 0.0.2.** There is no release yet. Pages in seven sizes with text, shapes and photos, and exporting them as PNG, JPG or PDF work. The features below are the plan and may change before release.
 > To hear when it's out, join the list at [plainwright.app](https://plainwright.app/#join).
 
 DesignWright makes posters, invitations, certificates and social posts from templates. Every element is free, nothing is watermarked, and it works offline.
@@ -22,7 +22,7 @@ It's an alternative to apps like Canva.
 
 ## Permissions
 
-None in 0.0.1, and never internet access. Photos you add will come through Android's own photo picker, which needs no permission.
+None, and never internet access. Photos you add come through Android's own photo picker, which needs no permission.
 
 ## Requirements
 
