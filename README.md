@@ -16,6 +16,8 @@ It's an alternative to apps like Canva.
 - Templates for posters, invitations, menus and social posts
 - Text with a full set of fonts
 - Shapes, photos and layers
+- Drawing with a pen or a marker
+- Shadows, outlines, two colours and bent text
 - Save your own colours and logo
 - Background removal included
 - Export PNG with a clear background, JPG, or print-ready PDF

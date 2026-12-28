@@ -1,0 +1,6 @@
+New in 0.2.0:
+* Draw with a pen or a marker
+* Shadows, outlines, see-through and two colours
+* Text on a curve, and room between letters
+* Adjust photos on the page
+* Eight more shapes, and things that line up

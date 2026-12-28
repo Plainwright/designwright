@@ -20,6 +20,7 @@ import app.plainwright.design.draw.Fonts
 import app.plainwright.design.draw.Painter
 import app.plainwright.design.model.Brand
 import app.plainwright.design.model.Design
+import app.plainwright.design.model.Drawn
 import app.plainwright.design.model.Figure
 import app.plainwright.design.model.Format
 import app.plainwright.design.model.History
@@ -27,6 +28,7 @@ import app.plainwright.design.model.Item
 import app.plainwright.design.model.Kind as What
 import app.plainwright.design.model.SIDES
 import app.plainwright.design.model.Template
+import app.plainwright.design.model.drawnOn
 import app.plainwright.design.model.scale
 import java.io.IOException
 import java.io.OutputStream
@@ -228,6 +230,14 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
 
     /** Puts a logo on the page, as large as logos mostly are. */
     fun useLogo(name: String) = addPhoto(Uri.fromFile(drawer.logo(name)), share = 0.3f)
+
+    /** One more line of a drawing: onto the one that is picked, if it fits there, or a new one. */
+    fun addLine(line: Drawn, pen: Pen) {
+        val now = flow.value ?: return
+        var id = 0
+        change { d -> d.drawnOn(now.picked, line, pen.colour, pen.solid).let { (design, new) -> id = new; design } }
+        pick(id)
+    }
 
     fun set(item: Item) = change { it.with(Painter.fitted(item)) }
 

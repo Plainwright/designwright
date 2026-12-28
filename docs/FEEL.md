@@ -35,4 +35,5 @@ artwork, icons or text was copied from them, and nothing here may be. DesignWrig
 - **0.0.4:** a layout for a phone on its side, cleaner exports, and fixes.
 - **0.0.5:** an export page with sizes, and photos shared from other apps.
 - **0.1.0:** your brand, any colour, several pages, and 24 more templates.
+- **0.2.0:** drawing, effects, two colours, bent text, adjusting photos, more shapes, lining up, and locking.
 - **Not yet, still to come:** more letters built in, and cutting out the background of a photo.

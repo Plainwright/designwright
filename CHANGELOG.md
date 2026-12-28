@@ -3,6 +3,23 @@
 Everything added, changed or removed in DesignWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.2.0] - Unreleased
+
+Draw on your design, bend your words, and give anything a shadow.
+
+### Added
+- **Draw** with a pen or a see-through marker, in any colour and thickness. A drawing can be moved, sized and turned like everything else.
+- **Effects** for text, shapes, photos and drawings: a shadow, an outline in any colour, and see-through.
+- **Two colours** that go over into each other, for text, shapes, drawings and the background, in three directions.
+- **Bent text**, from a gentle curve to a whole circle, and room between letters and lines. A colour behind the words makes a label.
+- **Adjust photos** on the page: light, contrast and colour, six looks, mirror, and moving closer to a part of the photo.
+- **Eight more shapes**, also as frames for photos: heart, diamond, hexagon, pill, arrow, speech bubble, badge and plus.
+- **Things click onto each other** while you move them: middles and sides line up, and with the sides of the page too.
+- **Lock** something in its place, in Layers, so that a finger goes past it.
+
+### Permissions
+- None, as before.
+
 ## [0.1.0] - 2026-12-28
 
 The first test release. The APK on the Releases page is signed and has a SHA-256 checksum next to it.

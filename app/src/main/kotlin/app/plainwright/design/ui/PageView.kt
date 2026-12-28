@@ -17,8 +17,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
@@ -29,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.plainwright.design.draw.Painter
 import app.plainwright.design.model.Design
+import app.plainwright.design.model.Drawn
 import app.plainwright.design.model.Handle
 import app.plainwright.design.model.Item
 import app.plainwright.design.model.Kind
@@ -37,6 +42,7 @@ import app.plainwright.design.model.handle
 import app.plainwright.design.model.handles
 import app.plainwright.design.model.pulled
 import app.plainwright.design.model.snapped
+import app.plainwright.design.model.thinned
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.min
@@ -56,11 +62,18 @@ fun PageView(
     onChange: (Item) -> Unit,
     onEdit: (Item) -> Unit,
     modifier: Modifier = Modifier,
+    /** While this is given, a finger draws a line with it, which goes to [onLine]. */
+    pen: Pen? = null,
+    onLine: (Drawn) -> Unit = {},
 ) {
+    val held by rememberUpdatedState(pen)
+    val drew by rememberUpdatedState(onLine)
+    // The line under the finger, x and y by turns, on the page.
+    var line by remember { mutableStateOf(emptyList<Float>()) }
     val page by rememberUpdatedState(design)
     val chosen by rememberUpdatedState(picked)
     var live by remember(design.id) { mutableStateOf<Item?>(null) }
-    var guides by remember { mutableStateOf(false to false) }
+    var guides by remember { mutableStateOf<Pair<Float?, Float?>>(null to null) }
     val accent = MaterialTheme.colorScheme.primary
     Canvas(
         modifier.fillMaxSize().semantics { contentDescription = description }.pointerInput(design.id) {
@@ -69,6 +82,21 @@ fun PageView(
                 val area = place(page, Size(size.width.toFloat(), size.height.toFloat()), PAD.toPx())
                 val scale = area.width / page.width
                 fun on(p: Offset) = Offset((p.x - area.left) / scale, (p.y - area.top) / scale)
+                held?.let { pen ->
+                    val at = on(down.position)
+                    line = listOf(at.x, at.y)
+                    down.consume()
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        change.consume()
+                        if (!change.pressed) break
+                        // Every place the finger was at, also between two pictures on the screen.
+                        line = line + (change.historical.map { it.position } + change.position).flatMap { on(it).let { p -> listOf(p.x, p.y) } }
+                    }
+                    drew(Drawn(thinned(line, 2.dp.toPx() / scale), pen.thick * min(page.width, page.height)))
+                    line = emptyList()
+                    return@awaitEachGesture
+                }
                 val slack = 14.dp.toPx() / scale
                 val before = page.item(chosen)
                 val at = on(down.position)
@@ -108,14 +136,14 @@ fun PageView(
                         val turn = (atan2(line1.y, line1.x) - atan2(line0.y, line0.x)) * 180 / PI.toFloat()
                         val shift = (to[0] + to[1] - from[0] - from[1]) / 2f
                         val next = base.scaled(line1.getDistance() / line0.getDistance().coerceAtLeast(1f))
-                        guides = false to false
+                        guides = null to null
                         live = Painter.fitted(next.copy(x = base.x + shift.x, y = base.y + shift.y, angle = angled(base.angle + turn)))
                     } else if (pull != null && !twice) {
                         live = Painter.fitted(pulled(base, pull, from[0].x, from[0].y, to[0].x, to[0].y))
                     } else if (target != null || twice) {
                         val step = to[0] - from[0]
-                        val s = snapped(base.copy(x = base.x + step.x, y = base.y + step.y), page.width, page.height, 7.dp.toPx() / scale)
-                        guides = s.across to s.down
+                        val s = snapped(base.copy(x = base.x + step.x, y = base.y + step.y), page.width, page.height, 7.dp.toPx() / scale, page.items)
+                        guides = s.x to s.y
                         live = s.item
                     }
                 }
@@ -126,7 +154,7 @@ fun PageView(
                     else if ((target.kind == Kind.TEXT || target.kind == Kind.PHOTO && target.photo.isEmpty()) && pull == null) onEdit(target)
                 }
                 live = null
-                guides = false to false
+                guides = null to null
             }
         },
     ) {
@@ -143,11 +171,17 @@ fun PageView(
             Painter.draw(native, shown, photo)
             native.restore()
         }
-        if (guides.first) drawLine(accent, Offset(area.center.x, area.top), Offset(area.center.x, area.bottom), 1.dp.toPx())
-        if (guides.second) drawLine(accent, Offset(area.left, area.center.y), Offset(area.right, area.center.y), 1.dp.toPx())
+        guides.first?.let { x -> (area.left + x * scale).let { drawLine(accent, Offset(it, area.top), Offset(it, area.bottom), 1.dp.toPx()) } }
+        guides.second?.let { y -> (area.top + y * scale).let { drawLine(accent, Offset(area.left, it), Offset(area.right, it), 1.dp.toPx()) } }
+        if (pen != null && line.isNotEmpty()) clipRect(area.left, area.top, area.right, area.bottom) {
+            drawPath(Painter.line(line) { x, y -> area.left + x * scale to area.top + y * scale }.asComposePath(), Color(pen.colour).copy(alpha = pen.solid), style = Stroke(pen.thick * min(design.width, design.height) * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
         shown.item(picked)?.let { outline(it, area, scale, accent) }
     }
 }
+
+/** What a finger draws with: its colour, how much of it shows, and how thick it is, as a part of the page's shorter side. */
+data class Pen(val colour: Int, val solid: Float, val thick: Float)
 
 private val PAD = 28.dp
 private val OUT = 30.dp
