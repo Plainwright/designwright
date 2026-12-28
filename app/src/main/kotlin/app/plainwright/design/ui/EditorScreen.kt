@@ -56,8 +56,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -109,6 +107,7 @@ import app.plainwright.design.model.Face
 import app.plainwright.design.model.Figure
 import app.plainwright.design.model.Item
 import app.plainwright.design.model.Kind
+import app.plainwright.design.model.Large
 import app.plainwright.design.model.Side
 
 /** What the row above the tools is showing. */
@@ -140,9 +139,12 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
     val replace = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { model.addPhoto(it, design.item(place)) } }
     val fill = { i: Item -> place = i.id; replace.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     val font = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { u -> item?.let { model.addFont(u, it) } } }
-    val png = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.PNG.type)) { uri -> uri?.let { model.toPlace(File.PNG, it) } }
-    val jpg = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.JPG.type)) { uri -> uri?.let { model.toPlace(File.JPG, it) } }
-    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.PDF.type)) { uri -> uri?.let { model.toPlace(File.PDF, it) } }
+    // What is being saved while someone picks a place for it.
+    var large by rememberSaveable(design.id) { mutableStateOf(Large.NORMAL) }
+    var clear by rememberSaveable(design.id) { mutableStateOf(false) }
+    val png = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.PNG.type)) { uri -> uri?.let { model.toPlace(Export(File.PNG, large, clear), it) } }
+    val jpg = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.JPG.type)) { uri -> uri?.let { model.toPlace(Export(File.JPG, large, false), it) } }
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(File.PDF.type)) { uri -> uri?.let { model.toPlace(Export(File.PDF, large, false), it) } }
     val gallery = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
     Scaffold(
@@ -159,18 +161,7 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
                 actions = {
                     IconButton(onClick = model::undo, enabled = state.designs.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
                     IconButton(onClick = model::redo, enabled = state.designs.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.redo)) }
-                    Box(Modifier.padding(horizontal = 8.dp)) {
-                        Button(onClick = { saving = true }, enabled = !state.working) { Text(stringResource(R.string.export), fontWeight = FontWeight.Bold) }
-                        DropdownMenu(saving, onDismissRequest = { saving = false }) {
-                            val choice = @Composable { text: Int, action: () -> Unit -> DropdownMenuItem(text = { Text(stringResource(text)) }, onClick = { saving = false; action() }) }
-                            choice(R.string.save_png) { if (gallery) model.toGallery(File.PNG) else png.launch(Exports.fileName(design.name, File.PNG)) }
-                            choice(R.string.save_jpg) { if (gallery) model.toGallery(File.JPG) else jpg.launch(Exports.fileName(design.name, File.JPG)) }
-                            choice(R.string.save_pdf) { pdf.launch(Exports.fileName(design.name, File.PDF)) }
-                            HorizontalDivider()
-                            choice(R.string.share_picture) { model.share(File.PNG) }
-                            choice(R.string.share_pdf) { model.share(File.PDF) }
-                        }
-                    }
+                    Button(onClick = { saving = true }, Modifier.padding(horizontal = 8.dp), enabled = !state.working) { Text(stringResource(R.string.export), fontWeight = FontWeight.Bold) }
                 },
             )
         },
@@ -244,6 +235,18 @@ fun EditorScreen(state: DesignState, model: DesignViewModel, bar: SnackbarHostSt
             },
         )
     }
+    if (saving) ExportSheet(design, onClose = { saving = false }, onShare = { saving = false; model.share(it) }, onSave = { export ->
+        saving = false
+        large = export.large
+        clear = export.clear
+        val name = Exports.fileName(design.name, export.kind)
+        when {
+            export.kind == File.PDF -> pdf.launch(name)
+            gallery -> model.toGallery(export)
+            export.kind == File.PNG -> png.launch(name)
+            else -> jpg.launch(name)
+        }
+    })
     if (layers) LayersSheet(design, state.picked, onPick = { model.pick(it); layers = false }, onMove = { id, up -> model.change { it.moved(id, up) } }, onClose = { layers = false })
     writing?.let { id ->
         val old = design.item(id)

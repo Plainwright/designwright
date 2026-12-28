@@ -24,22 +24,25 @@ import app.plainwright.design.model.Item
 import app.plainwright.design.model.Kind as What
 import app.plainwright.design.model.SIDES
 import app.plainwright.design.model.Template
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import app.plainwright.design.model.scale
 import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** The open design, what is picked on it, and whether something is being written. */
 data class DesignState(val designs: History<Design>, val picked: Int? = null, val working: Boolean = false) {
@@ -95,12 +98,15 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
 
     fun create(template: Template, label: String) = show(template.design(UUID.randomUUID().toString(), free(label), Painter::fitted))
 
-    /** A page of the shape of a photo, with the photo on it. */
+    /** A page of the shape of a photo, with the photo on it. A design that was open is put away first. */
     fun createFrom(uri: Uri, label: String) {
+        if (flow.value != null) close()
         viewModelScope.launch {
             val id = UUID.randomUUID().toString()
             val kept = attempt { shelf.keep(id, uri) } ?: return@launch channel.send(Event.Message(R.string.cant_open))
             val (name, shape) = kept
+            // Known names first, so that two designs don't share one.
+            list.filterNotNull().first()
             val width = if (shape >= 1) LONG else (LONG * shape).roundToInt().coerceAtLeast(SIDES.first)
             val height = if (shape >= 1) (LONG / shape).roundToInt().coerceAtLeast(SIDES.first) else LONG
             show(Design(id, free(label), Format.CUSTOM, items = listOf(Item(1, What.PHOTO, width / 2f, height / 2f, width.toFloat(), height.toFloat(), photo = name)), wide = width, high = height))
@@ -244,18 +250,18 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
         }.getOrNull()?.also { photos.put(key, it) }
     }
 
-    fun toGallery(kind: Kind) = export { design ->
+    fun toGallery(export: Export) = export { design ->
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) throw IOException("Needs a place")
-        val uri = Exports.toGallery(app, design.name, kind) { write(design, kind, it) }
+        val uri = Exports.toGallery(app, design.name, export.kind) { write(design, export, it) }
         Event.Message(R.string.saved_gallery, uri)
     }
 
-    fun toPlace(kind: Kind, uri: Uri) = export { design ->
-        Exports.toPlace(app, uri) { write(design, kind, it) }
+    fun toPlace(export: Export, uri: Uri) = export { design ->
+        Exports.toPlace(app, uri) { write(design, export, it) }
         Event.Message(R.string.saved)
     }
 
-    fun share(kind: Kind) = export { design -> Event.Share(Exports.share(app, design.name, kind) { write(design, kind, it) }) }
+    fun share(export: Export) = export { design -> Event.Share(Exports.share(app, design.name, export.kind) { write(design, export, it) }) }
 
     private fun export(make: (Design) -> Event) {
         val now = flow.value ?: return
@@ -268,7 +274,8 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
         }
     }
 
-    private fun write(whole: Design, kind: Kind, to: OutputStream) {
+    private fun write(whole: Design, export: Export, to: OutputStream) {
+        val kind = export.kind
         // Places still waiting for a photo are only for the screen.
         val design = whole.copy(items = whole.items.filterNot { it.kind == What.PHOTO && it.photo.isEmpty() })
         // Read again at their best for this, and let go of straight after.
@@ -276,8 +283,12 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
         val photo = { name: String -> sharp.getOrPut(name) { runCatching { shelf.photo(design.id, name, SHARP) }.getOrNull() } }
         if (kind == Kind.PDF) return Painter.pdf(design, to, photo)
         // A JPG has no see-through parts: they come out white, as on paper.
-        val page = if (kind == Kind.JPG && design.background ushr 24 != 255) design.copy(background = -1) else design
-        val picture = Painter.picture(page, design.format.scale.toFloat(), photo)
+        val page = when {
+            kind == Kind.JPG && design.background ushr 24 != 255 -> design.copy(background = -1)
+            export.clear -> design.copy(background = 0)
+            else -> design
+        }
+        val picture = Painter.picture(page, design.scale(export.large), photo)
         val done = picture.compress(if (kind == Kind.PNG) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 95, to)
         picture.recycle()
         if (!done) throw IOException("Couldn't write the picture")
