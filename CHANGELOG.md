@@ -8,6 +8,7 @@ Versions follow major.minor.patch.
 ### Fixed
 - A template that was only looked at stayed behind in Your designs. It is now kept once something on it changes.
 - Places still waiting for a photo no longer show up in exported files.
+- On a single line of text, the handles for size and width lay on top of each other.
 - With the phone on its side, the page was squeezed into a strip. The tools now stand next to it.
 
 ### Changed
