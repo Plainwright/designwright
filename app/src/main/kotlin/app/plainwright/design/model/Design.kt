@@ -80,7 +80,11 @@ data class Item(
     }
 }
 
-/** A page and what is on it, the lowest first. */
+/** A page after the first one. */
+@Serializable
+data class Sheet(val background: Int = -1, val items: List<Item> = emptyList())
+
+/** A page and what is on it, the lowest first; and in [rest] the pages after it. */
 @Serializable
 data class Design(
     val id: String,
@@ -92,7 +96,32 @@ data class Design(
     /** The size of a [Format.CUSTOM] page. */
     val wide: Int = 0,
     val high: Int = 0,
+    val rest: List<Sheet> = emptyList(),
 ) {
+    val pages: Int get() = 1 + rest.size
+
+    /** Page [i] as a design of its own. */
+    fun page(i: Int): Design = rest.getOrNull(i - 1)?.let { copy(background = it.background, items = it.items, rest = emptyList()) } ?: copy(rest = emptyList())
+
+    /** With [page], as [page] returned it and then changed, back in its place. */
+    fun withPage(i: Int, page: Design): Design =
+        if (i <= 0) page.copy(rest = rest) else copy(name = page.name, rest = rest.mapIndexed { k, s -> if (k == i - 1) Sheet(page.background, page.items) else s })
+
+    private fun sheets() = listOf(Sheet(background, items)) + rest
+
+    private fun with(sheets: List<Sheet>) = copy(background = sheets[0].background, items = sheets[0].items, rest = sheets.drop(1))
+
+    /** A new page after page [i]: an empty one in the same colour, or a [copy] of it. */
+    fun addPage(i: Int, copy: Boolean): Design = if (pages >= MOST_PAGES) this else with(sheets().toMutableList().apply { add(i + 1, if (copy) this[i] else Sheet(this[i].background)) })
+
+    /** The last page stays. */
+    fun removePage(i: Int): Design = if (pages == 1) this else with(sheets().filterIndexed { k, _ -> k != i })
+
+    fun movePage(i: Int, to: Int): Design = if (to !in 0 until pages) this else with(sheets().toMutableList().apply { add(to, removeAt(i)) })
+
+    /** The photos of all pages. */
+    fun photos(): Set<String> = sheets().flatMap(Sheet::items).map(Item::photo).filter(String::isNotEmpty).toSet()
+
     val width: Int get() = if (format == Format.CUSTOM && wide > 0) wide else format.width
     val height: Int get() = if (format == Format.CUSTOM && high > 0) high else format.height
 
@@ -118,6 +147,8 @@ data class Design(
     /** The topmost thing under a finger. */
     fun at(px: Float, py: Float, slack: Float): Item? = items.lastOrNull { it.touches(px, py, 0f) } ?: items.lastOrNull { it.touches(px, py, slack) }
 }
+
+const val MOST_PAGES = 30
 
 /** The sides a page of someone's own size may have. */
 val SIDES = 100..4000

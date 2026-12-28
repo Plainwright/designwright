@@ -7,15 +7,18 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.util.LruCache
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.plainwright.design.R
+import app.plainwright.design.data.Drawer
 import app.plainwright.design.data.Exports
 import app.plainwright.design.data.Kind
 import app.plainwright.design.data.Shelf
 import app.plainwright.design.draw.Fonts
 import app.plainwright.design.draw.Painter
+import app.plainwright.design.model.Brand
 import app.plainwright.design.model.Design
 import app.plainwright.design.model.Figure
 import app.plainwright.design.model.Format
@@ -37,6 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -45,8 +49,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** The open design, what is picked on it, and whether something is being written. */
-data class DesignState(val designs: History<Design>, val picked: Int? = null, val working: Boolean = false) {
-    val design: Design get() = designs.now
+data class DesignState(val designs: History<Design>, val picked: Int? = null, val working: Boolean = false, private val at: Int = 0) {
+    /** All of it. */
+    val whole: Design get() = designs.now
+
+    /** Which page is out; an undo may have taken the last ones away. */
+    val page: Int get() = at.coerceIn(0, whole.pages - 1)
+
+    /** The page that is out. */
+    val design: Design get() = whole.page(page)
     val item: Item? get() = design.item(picked)
 }
 
@@ -66,6 +77,10 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
     private val channel = Channel<Event>(Channel.BUFFERED)
     val events = channel.receiveAsFlow()
     private val writing = Mutex()
+    private val shelving = Mutex()
+    private val drawer = Drawer(app)
+    private val brands = MutableStateFlow(Brand())
+    val brand: StateFlow<Brand> = brands
 
     /** Each design as it was last read or written. */
     private val onShelf = ConcurrentHashMap<String, Design>()
@@ -77,6 +92,7 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
 
     init {
         Fonts.from(app)
+        viewModelScope.launch { shelving.withLock { brands.value = withContext(Dispatchers.IO) { drawer.read() } } }
         viewModelScope.launch {
             // Android may have closed the app in the background; the design comes back.
             handle.get<String>(OPEN)?.let { id -> withContext(Dispatchers.IO) { shelf.read(id) }?.let(::open) }
@@ -136,13 +152,13 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
 
     fun close() {
         val now = flow.value ?: return
-        val design = now.design
+        val design = now.whole
         handle.remove<String>(OPEN)
         flow.value = null
         viewModelScope.launch {
             // A new page that was left empty isn't kept, and neither is a template someone only looked at.
             val new = list.value.orEmpty().none { it.id == design.id }
-            val nothing = new && (design.items.isEmpty() && design.background == -1 || onShelf[design.id] == null && !now.designs.canUndo)
+            val nothing = new && (design.pages == 1 && design.items.isEmpty() && design.background == -1 || onShelf[design.id] == null && !now.designs.canUndo)
             if (nothing) withContext(Dispatchers.IO) { writing.withLock { shelf.delete(design.id) } }
             else {
                 save(design)
@@ -172,9 +188,46 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
 
     /** One finished change. It is written at once, so nothing is lost when the app is closed. */
     fun change(edit: (Design) -> Design) {
-        flow.update { it?.copy(designs = it.designs.then(edit(it.design))) }
+        flow.update { it?.copy(designs = it.designs.then(it.whole.withPage(it.page, edit(it.design)))) }
         store()
     }
+
+    fun turnTo(page: Int) = flow.update { it?.copy(at = page, picked = null) }
+
+    fun addPage(copy: Boolean) {
+        val now = flow.value ?: return
+        flow.update { it?.copy(designs = it.designs.then(it.whole.addPage(now.page, copy)), at = now.page + 1, picked = null) }
+        store()
+    }
+
+    fun removePage() {
+        flow.update { it?.copy(designs = it.designs.then(it.whole.removePage(it.page)), picked = null) }
+        store()
+    }
+
+    fun movePage(by: Int) {
+        flow.update { it?.copy(designs = it.designs.then(it.whole.movePage(it.page, it.page + by)), at = (it.page + by).coerceIn(0, it.whole.pages - 1), picked = null) }
+        store()
+    }
+
+    fun changeBrand(edit: (Brand) -> Brand) {
+        viewModelScope.launch {
+            val done = attempt { shelving.withLock { edit(brands.value).also { drawer.write(it); brands.value = it } } }
+            if (done == null) channel.send(Event.Message(R.string.cant_save))
+        }
+    }
+
+    fun addLogo(uri: Uri) {
+        viewModelScope.launch {
+            val name = attempt { drawer.keep(uri) } ?: return@launch channel.send(Event.Message(R.string.cant_open))
+            changeBrand { it.copy(logos = it.logos + name) }
+        }
+    }
+
+    suspend fun logo(name: String): Bitmap? = withContext(Dispatchers.IO) { "brand/$name".let { key -> photos[key] ?: runCatching { drawer.picture(name, 300) }.getOrNull()?.also { photos.put(key, it) } } }
+
+    /** Puts a logo on the page, as large as logos mostly are. */
+    fun useLogo(name: String) = addPhoto(Uri.fromFile(drawer.logo(name)), share = 0.3f)
 
     fun set(item: Item) = change { it.with(Painter.fitted(item)) }
 
@@ -196,7 +249,7 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
     }
 
     /** Puts a photo on the page, or into [place], which keeps its size and shape. */
-    fun addPhoto(uri: Uri, place: Item? = null) {
+    fun addPhoto(uri: Uri, place: Item? = null, share: Float = 0.7f) {
         val d = flow.value?.design ?: return
         viewModelScope.launch {
             val kept = attempt { shelf.keep(d.id, uri) }
@@ -206,7 +259,7 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
                 val (name, shape) = kept
                 val old = now.item(place?.id)
                 if (old != null) return@launch set(old.copy(photo = name))
-                val fit = min(d.width * 0.7f, d.height * 0.7f * shape)
+                val fit = min(d.width * share, d.height * share * shape)
                 add(Item(now.nextId(), What.PHOTO, d.width / 2f, d.height / 2f, fit, fit / shape, photo = name))
             }
         }
@@ -250,25 +303,36 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
         }.getOrNull()?.also { photos.put(key, it) }
     }
 
-    fun toGallery(export: Export) = export { design ->
+    /** The pages a picture is made of each: the one that is out, or all of them. */
+    private fun DesignState.pictures(export: Export): List<Design> = if (export.all) (0 until whole.pages).map(whole::page) else listOf(design)
+
+    fun toGallery(export: Export) = export { now ->
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) throw IOException("Needs a place")
-        val uri = Exports.toGallery(app, design.name, export.kind) { write(design, export, it) }
-        Event.Message(R.string.saved_gallery, uri)
+        val pages = now.pictures(export)
+        val uris = pages.mapIndexed { i, page -> Exports.toGallery(app, if (pages.size > 1) "${now.whole.name} ${i + 1}" else now.whole.name, export.kind) { write(page, export, it) } }
+        Event.Message(R.string.saved_gallery, uris.first())
     }
 
-    fun toPlace(export: Export, uri: Uri) = export { design ->
-        Exports.toPlace(app, uri) { write(design, export, it) }
+    /** A PDF always holds every page; a picture is of the one that is out. */
+    fun toPlace(export: Export, uri: Uri) = export { now ->
+        Exports.toPlace(app, uri) { write(if (export.kind == Kind.PDF) now.whole else now.design, export, it) }
         Event.Message(R.string.saved)
     }
 
-    fun share(export: Export) = export { design -> Event.Share(Exports.share(app, design.name, export.kind) { write(design, export, it) }) }
+    fun share(export: Export) = export { now ->
+        val pages = if (export.kind == Kind.PDF) listOf(now.whole) else now.pictures(export)
+        Event.Share(
+            if (pages.size == 1) Exports.share(app, now.whole.name, export.kind) { write(pages[0], export, it) }
+            else Exports.share(app, now.whole.name, export.kind, pages.size) { i, to -> write(pages[i], export, to) },
+        )
+    }
 
-    private fun export(make: (Design) -> Event) {
+    private fun export(make: (DesignState) -> Event) {
         val now = flow.value ?: return
         if (now.working) return
         flow.update { it?.copy(working = true) }
         viewModelScope.launch {
-            val event = attempt { make(now.design) }
+            val event = attempt { make(now) }
             flow.update { it?.copy(working = false) }
             channel.send(event ?: Event.Message(R.string.cant_save))
         }
@@ -277,7 +341,8 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
     private fun write(whole: Design, export: Export, to: OutputStream) {
         val kind = export.kind
         // Places still waiting for a photo are only for the screen.
-        val design = whole.copy(items = whole.items.filterNot { it.kind == What.PHOTO && it.photo.isEmpty() })
+        fun List<Item>.ready() = filterNot { it.kind == What.PHOTO && it.photo.isEmpty() }
+        val design = whole.copy(items = whole.items.ready(), rest = whole.rest.map { it.copy(items = it.items.ready()) })
         // Read again at their best for this, and let go of straight after.
         val sharp = HashMap<String, Bitmap?>()
         val photo = { name: String -> sharp.getOrPut(name) { runCatching { shelf.photo(design.id, name, SHARP) }.getOrNull() } }
@@ -295,7 +360,7 @@ class DesignViewModel(private val app: Application, private val handle: SavedSta
     }
 
     private fun store() {
-        val design = flow.value?.design ?: return
+        val design = flow.value?.whole ?: return
         viewModelScope.launch { save(design) }
     }
 

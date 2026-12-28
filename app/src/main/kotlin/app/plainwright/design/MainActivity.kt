@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.plainwright.common.about.AboutPlainwrightScreen
+import app.plainwright.common.theme.PlainwrightColors
 import app.plainwright.common.theme.PlainwrightTheme
 import app.plainwright.design.ui.DesignViewModel
 import app.plainwright.design.ui.EditorScreen
@@ -32,6 +34,9 @@ import app.plainwright.design.ui.HomeScreen
 /** DesignWright's colour: violet, with white text on top of it. */
 val DesignViolet = Color(0xFF7C3AED)
 
+/** A lighter one for dark mode, where the other is hard to read as text. */
+val DesignVioletInTheDark = Color(0xFFA78BFA)
+
 class MainActivity : ComponentActivity() {
     private val model: DesignViewModel by viewModels()
 
@@ -40,7 +45,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) take(intent)
         setContent {
-            PlainwrightTheme(accent = DesignViolet, onAccent = Color.White) {
+            PlainwrightTheme(accent = if (isSystemInDarkTheme()) DesignVioletInTheDark else DesignViolet, onAccent = if (isSystemInDarkTheme()) PlainwrightColors.Ink else Color.White) {
                 var showAbout by rememberSaveable { mutableStateOf(false) }
                 val state by model.state.collectAsStateWithLifecycle()
                 val bar = remember { SnackbarHostState() }

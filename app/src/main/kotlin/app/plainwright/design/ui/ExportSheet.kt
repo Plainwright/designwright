@@ -34,23 +34,24 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.plainwright.design.R
+import app.plainwright.design.data.Kind as File
 import app.plainwright.design.model.Design
 import app.plainwright.design.model.Large
 import app.plainwright.design.model.pixels
 import app.plainwright.design.model.sizes
-import app.plainwright.design.data.Kind as File
 
-/** What a design is made into. [clear] leaves the background out, which only a PNG can do. */
-data class Export(val kind: File, val large: Large, val clear: Boolean)
+/** What a design is made into; [all] makes a picture of every page. [clear] leaves the background out, which only a PNG can do. */
+data class Export(val kind: File, val large: Large, val clear: Boolean, val all: Boolean = false)
 
 /** Asks for the kind of file and its size, and then whether to keep it or hand it on. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExportSheet(design: Design, onClose: () -> Unit, onSave: (Export) -> Unit, onShare: (Export) -> Unit) {
+fun ExportSheet(design: Design, pages: Int, many: Boolean, onClose: () -> Unit, onSave: (Export) -> Unit, onShare: (Export) -> Unit) {
     var kind by rememberSaveable { mutableStateOf(File.PNG) }
     var large by rememberSaveable { mutableStateOf(Large.NORMAL) }
     var clear by rememberSaveable { mutableStateOf(false) }
-    val export = Export(kind, large, clear && kind == File.PNG)
+    var all by rememberSaveable { mutableStateOf(true) }
+    val export = Export(kind, large, clear && kind == File.PNG, all && many && pages > 1 && kind != File.PDF)
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
             Text(stringResource(R.string.export), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -73,6 +74,13 @@ fun ExportSheet(design: Design, onClose: () -> Unit, onSave: (Export) -> Unit, o
                         })
                     }
                 }
+            }
+            if (pages > 1 && kind == File.PDF) Text(stringResource(R.string.pdf_pages, pages), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
+            else if (pages > 1 && many) Row(
+                Modifier.fillMaxWidth().toggleable(all, role = Role.Switch, onValueChange = { all = it }).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.all_pages, pages), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Switch(all, onCheckedChange = null)
             }
             // A page without a background is see-through as it is.
             if (kind == File.PNG && design.background ushr 24 == 255) Row(

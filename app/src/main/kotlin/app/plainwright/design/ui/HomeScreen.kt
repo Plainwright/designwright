@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -84,6 +86,7 @@ import app.plainwright.design.model.Purpose
 import app.plainwright.design.model.SIDES
 import app.plainwright.design.model.TEMPLATES
 import app.plainwright.design.model.Template
+import kotlinx.coroutines.launch
 
 private val NAMES = mapOf(
     Format.SQUARE to R.string.square, Format.PORTRAIT to R.string.portrait, Format.STORY to R.string.story, Format.A4 to R.string.poster,
@@ -95,7 +98,7 @@ private val NAMES = mapOf(
 @Composable
 fun HomeScreen(model: DesignViewModel, bar: SnackbarHostState, onAbout: () -> Unit) {
     val designs by model.shelved.collectAsStateWithLifecycle()
-    var mine by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf<Design?>(null) }
     Scaffold(
         topBar = {
@@ -110,13 +113,15 @@ fun HomeScreen(model: DesignViewModel, bar: SnackbarHostState, onAbout: () -> Un
                 indicatorColor = MaterialTheme.colorScheme.primary, selectedIconColor = MaterialTheme.colorScheme.onPrimary, selectedTextColor = MaterialTheme.colorScheme.onSurface,
             )
             NavigationBar {
-                NavigationBarItem(!mine, onClick = { mine = false }, icon = { Icon(Icons.Default.AddBox, null) }, label = { Text(stringResource(R.string.create)) }, colors = colours)
-                NavigationBarItem(mine, onClick = { mine = true }, icon = { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.your_designs)) }, colors = colours)
+                NavigationBarItem(tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.AddBox, null) }, label = { Text(stringResource(R.string.create)) }, colors = colours)
+                NavigationBarItem(tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.your_designs)) }, colors = colours)
+                NavigationBarItem(tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Palette, null) }, label = { Text(stringResource(R.string.your_brand)) }, colors = colours)
             }
         },
         snackbarHost = { SnackbarHost(bar) },
     ) { padding ->
-        if (mine) LazyVerticalGrid(
+        if (tab == 2) BrandScreen(model, Modifier.padding(padding))
+        else if (tab == 1) LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp), modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
