@@ -20,9 +20,9 @@ enum class Format(val width: Int, val height: Int, val points: Float, val scale:
     CUSTOM(1080, 1080, 540f, 1),
 }
 
-@Serializable enum class Kind { TEXT, SHAPE, PHOTO }
+@Serializable enum class Kind { TEXT, SHAPE, PHOTO, DRAWING }
 
-@Serializable enum class Figure { RECTANGLE, ROUNDED, OVAL, TRIANGLE, STAR, LINE }
+@Serializable enum class Figure { RECTANGLE, ROUNDED, OVAL, TRIANGLE, STAR, LINE, HEART, DIAMOND, HEXAGON, PILL, ARROW, BUBBLE, BURST, CROSS }
 
 /** The kinds of letters every Android phone has. */
 @Serializable enum class Face { SANS, SERIF, NARROW, MONO, CASUAL, SCRIPT }
@@ -52,6 +52,28 @@ data class Item(
     val photo: String = "",
     /** The file of letters someone added, instead of [face]. */
     val font: String = "",
+    /** How much of it shows, from 0 to 1. */
+    val solid: Float = 1f,
+    /** A second colour that [colour] goes over into, or 0 for none; [turn] is which way, in degrees: 0 is downwards, 90 to the right. */
+    val second: Int = 0,
+    val turn: Int = 0,
+    /** A soft shadow, from 0 for none to 1. */
+    val shadow: Float = 0f,
+    /** A line around it, from 0 for none to 1, in [edge]. */
+    val outline: Float = 0f,
+    val edge: Int = -1,
+    /** For letters: room between them, as a part of their height; room between lines; and how far the line bends, from -1 to 1. */
+    val spacing: Float = 0f,
+    val leading: Float = 1.05f,
+    val bend: Float = 0f,
+    /** A colour behind the letters, or 0 for none. */
+    val behind: Int = 0,
+    /** What was done to a photo. */
+    val look: Look = Look(),
+    /** For a drawing: its lines, each within the box from 0 to 1. */
+    val strokes: List<Stroke> = emptyList(),
+    /** Held in its place: a finger on the page goes past it. */
+    val locked: Boolean = false,
 ) {
     /** Where a spot on the page is as seen from this item: from its middle, and straightened. */
     fun local(px: Float, py: Float): Pair<Float, Float> {
@@ -80,9 +102,9 @@ data class Item(
     }
 }
 
-/** A page after the first one. */
+/** A page after the first one. [second] and [turn] are as for an [Item]. */
 @Serializable
-data class Sheet(val background: Int = -1, val items: List<Item> = emptyList())
+data class Sheet(val background: Int = -1, val items: List<Item> = emptyList(), val second: Int = 0, val turn: Int = 0)
 
 /** A page and what is on it, the lowest first; and in [rest] the pages after it. */
 @Serializable
@@ -97,22 +119,25 @@ data class Design(
     val wide: Int = 0,
     val high: Int = 0,
     val rest: List<Sheet> = emptyList(),
+    /** A second colour of the background, as for an [Item]. */
+    val second: Int = 0,
+    val turn: Int = 0,
 ) {
     val pages: Int get() = 1 + rest.size
 
     /** Page [i] as a design of its own. */
-    fun page(i: Int): Design = rest.getOrNull(i - 1)?.let { copy(background = it.background, items = it.items, rest = emptyList()) } ?: copy(rest = emptyList())
+    fun page(i: Int): Design = rest.getOrNull(i - 1)?.let { copy(background = it.background, items = it.items, rest = emptyList(), second = it.second, turn = it.turn) } ?: copy(rest = emptyList())
 
     /** With [page], as [page] returned it and then changed, back in its place. */
     fun withPage(i: Int, page: Design): Design =
-        if (i <= 0) page.copy(rest = rest) else copy(name = page.name, rest = rest.mapIndexed { k, s -> if (k == i - 1) Sheet(page.background, page.items) else s })
+        if (i <= 0) page.copy(rest = rest) else copy(name = page.name, rest = rest.mapIndexed { k, s -> if (k == i - 1) Sheet(page.background, page.items, page.second, page.turn) else s })
 
-    private fun sheets() = listOf(Sheet(background, items)) + rest
+    private fun sheets() = listOf(Sheet(background, items, second, turn)) + rest
 
-    private fun with(sheets: List<Sheet>) = copy(background = sheets[0].background, items = sheets[0].items, rest = sheets.drop(1))
+    private fun with(sheets: List<Sheet>) = copy(background = sheets[0].background, items = sheets[0].items, rest = sheets.drop(1), second = sheets[0].second, turn = sheets[0].turn)
 
     /** A new page after page [i]: an empty one in the same colour, or a [copy] of it. */
-    fun addPage(i: Int, copy: Boolean): Design = if (pages >= MOST_PAGES) this else with(sheets().toMutableList().apply { add(i + 1, if (copy) this[i] else Sheet(this[i].background)) })
+    fun addPage(i: Int, copy: Boolean): Design = if (pages >= MOST_PAGES) this else with(sheets().toMutableList().apply { add(i + 1, if (copy) this[i] else this[i].copy(items = emptyList())) })
 
     /** The last page stays. */
     fun removePage(i: Int): Design = if (pages == 1) this else with(sheets().filterIndexed { k, _ -> k != i })
@@ -145,7 +170,7 @@ data class Design(
     }
 
     /** The topmost thing under a finger. */
-    fun at(px: Float, py: Float, slack: Float): Item? = items.lastOrNull { it.touches(px, py, 0f) } ?: items.lastOrNull { it.touches(px, py, slack) }
+    fun at(px: Float, py: Float, slack: Float): Item? = items.filterNot(Item::locked).let { free -> free.lastOrNull { it.touches(px, py, 0f) } ?: free.lastOrNull { it.touches(px, py, slack) } }
 }
 
 const val MOST_PAGES = 30
@@ -155,24 +180,42 @@ val SIDES = 100..4000
 
 /**
  * The part of a [width] by [height] photo that fills a box whose width is [shape] times its height: left, top, right and bottom. It is as
- * much of the photo as can be, from its middle.
+ * much of the photo as can be, from its middle, or [zoom] times closer; [across] and [down] move it to a side, from -1 to 1.
  */
-fun filling(width: Int, height: Int, shape: Float): IntArray {
-    val w = min(width.toFloat(), height * shape).roundToInt().coerceIn(1, width)
-    val h = min(height.toFloat(), width / shape).roundToInt().coerceIn(1, height)
-    val left = (width - w) / 2
-    val top = (height - h) / 2
+fun filling(width: Int, height: Int, shape: Float, zoom: Float = 1f, across: Float = 0f, down: Float = 0f): IntArray {
+    val closer = max(zoom, 1f)
+    val w = (min(width.toFloat(), height * shape) / closer).roundToInt().coerceIn(1, width)
+    val h = (min(height.toFloat(), width / shape) / closer).roundToInt().coerceIn(1, height)
+    val left = ((width - w) / 2f * (1 + across.coerceIn(-1f, 1f))).toInt()
+    val top = ((height - h) / 2f * (1 + down.coerceIn(-1f, 1f))).toInt()
     return intArrayOf(left, top, left + w, top + h)
 }
 
-/** An item where the finger wants it, and which middle lines of the page it clicked onto. */
-data class Snapped(val item: Item, val across: Boolean, val down: Boolean)
+/** An item where the finger wants it, and the lines it clicked onto: [x] is one from top to bottom, [y] one from side to side. */
+data class Snapped(val item: Item, val x: Float?, val y: Float?) {
+    val across: Boolean get() = x != null
+    val down: Boolean get() = y != null
+}
 
-/** Holds [item] to the middle of a [width] by [height] page when it comes within [reach] of it. */
-fun snapped(item: Item, width: Int, height: Int, reach: Float): Snapped {
-    val across = abs(item.x - width / 2f) <= reach
-    val down = abs(item.y - height / 2f) <= reach
-    return Snapped(item.copy(x = if (across) width / 2f else item.x, y = if (down) height / 2f else item.y), across, down)
+/**
+ * Holds [item] to a line of a [width] by [height] page when it comes within [reach] of it: the middle of the page and its sides, and the
+ * middles and sides of the [others]. Its own middle and sides are what is held there. Things that are turned only have a middle.
+ */
+fun snapped(item: Item, width: Int, height: Int, reach: Float, others: List<Item> = emptyList()): Snapped {
+    fun straight(i: Item) = abs(i.angle % 180) < 0.5f
+    fun best(own: List<Float>, lines: List<Float>): Pair<Float, Float>? =
+        // The first of equally near ones: a middle before a side.
+        lines.flatMap { line -> own.map { line to line - it } }.minByOrNull { abs(it.second) }?.takeIf { abs(it.second) <= reach }
+    val near = others.filter { it.id != item.id }
+    val x = best(
+        if (straight(item)) listOf(item.x, item.x - item.width / 2, item.x + item.width / 2) else listOf(item.x),
+        listOf(width / 2f, 0f, width.toFloat()) + near.flatMap { if (straight(it)) listOf(it.x, it.x - it.width / 2, it.x + it.width / 2) else listOf(it.x) },
+    )
+    val y = best(
+        if (straight(item)) listOf(item.y, item.y - item.height / 2, item.y + item.height / 2) else listOf(item.y),
+        listOf(height / 2f, 0f, height.toFloat()) + near.flatMap { if (straight(it)) listOf(it.y, it.y - it.height / 2, it.y + it.height / 2) else listOf(it.y) },
+    )
+    return Snapped(item.copy(x = item.x + (x?.second ?: 0f), y = item.y + (y?.second ?: 0f)), x?.first, y?.first)
 }
 
 /** An angle from -180 to 180, held to the nearest eighth of a turn when it is within [reach] degrees of it. */
@@ -187,8 +230,9 @@ enum class Handle { RESIZE, TURN, WIDTH, HEIGHT }
 
 /** The handles a thing has. Letters get their height from their size. A photo fills whatever shape its box is pulled to. */
 fun Item.handles(): List<Handle> = when (kind) {
-    Kind.TEXT -> listOf(Handle.RESIZE, Handle.TURN, Handle.WIDTH)
-    Kind.PHOTO, Kind.SHAPE -> Handle.entries
+    // A bent line is as wide as its letters make it.
+    Kind.TEXT -> if (bend != 0f) listOf(Handle.RESIZE, Handle.TURN) else listOf(Handle.RESIZE, Handle.TURN, Handle.WIDTH)
+    Kind.PHOTO, Kind.SHAPE, Kind.DRAWING -> Handle.entries
 }
 
 /** Where a handle sits, seen from the middle of the item. [out] is how far the turning handle stands off. */
