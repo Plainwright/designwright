@@ -3,7 +3,7 @@
 Everything added, changed or removed in DesignWright, newest first.
 Versions follow major.minor.patch.
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2027-01-02
 
 Draw on your design, bend your words, and give anything a shadow.
 

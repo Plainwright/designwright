@@ -4,7 +4,7 @@
 
 A free, open-source app for posters and social graphics for Android, part of [Plainwright](https://plainwright.app): everyday apps with no ads, no paywalls and no account.
 
-> **Status: in development, version 0.1.0, the first test release.** The signed APK is on the [Releases](https://github.com/Plainwright/designwright/releases) page. 46 templates, designs of several pages in any size with text, shapes and photos, your own colours, logos, styles and fonts, layers, and saving or sharing as PNG, JPG or PDF work. The features below are the plan and may change before release.
+> **Status: in development, version 0.2.0.** Signed APKs are on the [Releases](https://github.com/Plainwright/designwright/releases) page. 46 templates, designs of several pages in any size with text, shapes, photos and drawings, effects, two-colour fills, bent text, your own colours, logos, styles and fonts, layers, and saving or sharing as PNG, JPG or PDF work. The features below are the plan and may change before release.
 > To hear when it's out, join the list at [plainwright.app](https://plainwright.app/#join).
 
 DesignWright makes posters, invitations, certificates and social posts from templates. Every element is free, nothing is watermarked, and it works offline.
