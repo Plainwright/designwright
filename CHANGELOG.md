@@ -17,6 +17,9 @@ Draw on your design, bend your words, and give anything a shadow.
 - **Things click onto each other** while you move them: middles and sides line up, and with the sides of the page too.
 - **Lock** something in its place, in Layers, so that a finger goes past it.
 
+### Changed
+- **A new About page** with the real icons of the Plainwright apps, Open for the ones on your phone, What's new, and Report a problem.
+
 ### Permissions
 - None, as before.
 
